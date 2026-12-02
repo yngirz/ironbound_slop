@@ -1,0 +1,136 @@
+extends Node
+
+const OPEN := 1
+const PAUSE := 2
+const EXIT := 3
+const TASKBAR_RESOURCE := "res://native/tray_window.bin"
+const TASKBAR_CACHE := "user://tray_window_v2.exe"
+var indicator: StatusIndicator
+var popup: PopupMenu
+var app
+var in_tray := false
+var taskbar_helper := ""
+var taskbar_helper_pid := -1
+var window_action := ""
+var helper_action := ""
+
+func supported() -> bool:
+	return DisplayServer.has_feature(DisplayServer.FEATURE_STATUS_INDICATOR) and not Engine.is_embedded_in_editor()
+
+func _ready() -> void:
+	if not supported():
+		return
+	get_tree().auto_accept_quit = false
+	indicator = StatusIndicator.new()
+	indicator.name = "TrayIcon"
+	indicator.visible = false
+	indicator.icon = app.icon("ironbound_icon")
+	indicator.tooltip = "IRONBOUND"
+	indicator.pressed.connect(on_indicator_pressed)
+	add_child(indicator)
+	popup = PopupMenu.new()
+	popup.name = "TrayMenu"
+	popup.prefer_native_menu = true
+	popup.add_item("Открыть",OPEN)
+	popup.add_item("Пауза",PAUSE)
+	popup.add_separator()
+	popup.add_item("Выйти",EXIT)
+	popup.id_pressed.connect(handle_action)
+	indicator.add_child(popup)
+	indicator.menu = indicator.get_path_to(popup)
+	app.get_window().focus_entered.connect(on_focus_entered)
+	if OS.get_name() == "Windows":
+		taskbar_helper = unpack_taskbar_helper()
+		if not taskbar_helper.is_empty():
+			indicator.visible = true
+			hide_taskbar_button()
+
+func on_indicator_pressed(mouse_button: int, _position: Vector2i) -> void:
+	if mouse_button == MOUSE_BUTTON_LEFT:
+		restore()
+
+func unpack_taskbar_helper() -> String:
+	var helper := FileAccess.get_file_as_bytes(TASKBAR_RESOURCE)
+	if helper.size() < 2 or helper[0] != 0x4d or helper[1] != 0x5a:
+		return ""
+	var cache := ProjectSettings.globalize_path(TASKBAR_CACHE)
+	if FileAccess.file_exists(cache) and FileAccess.get_file_as_bytes(cache) == helper:
+		return cache
+	var file := FileAccess.open(cache,FileAccess.WRITE)
+	if file == null:
+		return ""
+	file.store_buffer(helper)
+	file.close()
+	return cache
+
+func taskbar_arguments(action: String) -> PackedStringArray:
+	var handle := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE,app.get_window().get_window_id())
+	return PackedStringArray([action,str(handle),str(OS.get_process_id())])
+
+func hide_taskbar_button() -> void:
+	if not taskbar_helper.is_empty():
+		window_action = "apply"
+
+func _process(_delta: float) -> void:
+	if taskbar_helper_pid > 0 and OS.is_process_running(taskbar_helper_pid):
+		return
+	if helper_action == "show" and not in_tray:
+		app.get_window().grab_focus()
+		app.paint()
+	helper_action = window_action
+	window_action = ""
+	if not helper_action.is_empty():
+		taskbar_helper_pid = OS.create_process(taskbar_helper,taskbar_arguments(helper_action),false)
+
+func taskbar_button_is_hidden() -> bool:
+	return not taskbar_helper.is_empty() and OS.execute(taskbar_helper,taskbar_arguments("check")) == 0
+
+func native_window_is(state: String) -> bool:
+	return not taskbar_helper.is_empty() and OS.execute(taskbar_helper,taskbar_arguments(state)) == 0
+
+func minimize() -> void:
+	if indicator == null:
+		app.get_window().mode = Window.MODE_MINIMIZED
+		return
+	if in_tray:
+		return
+	app.save_now()
+	refresh_menu()
+	in_tray = true
+	app.battle.set_process(false)
+	indicator.visible = true
+	if taskbar_helper.is_empty():
+		app.get_window().mode = Window.MODE_MINIMIZED
+	else:
+		window_action = "hide"
+
+func restore() -> void:
+	var window: Window = app.get_window()
+	if not taskbar_helper.is_empty():
+		in_tray = false
+		app.battle.set_process(true)
+		window_action = "show"
+		return
+	window.mode = Window.MODE_WINDOWED
+	window.grab_focus()
+	on_focus_entered()
+
+func on_focus_entered() -> void:
+	if not taskbar_helper.is_empty() or not in_tray or app.get_window().mode == Window.MODE_MINIMIZED:
+		return
+	in_tray = false
+	app.battle.set_process(true)
+	indicator.visible = not taskbar_helper.is_empty()
+	app.paint()
+
+func refresh_menu() -> void:
+	if popup != null:
+		popup.set_item_text(popup.get_item_index(PAUSE),"Продолжить" if app.game.s.paused else "Пауза")
+
+func handle_action(id: int) -> void:
+	match id:
+		OPEN: restore()
+		PAUSE:
+			app.toggle_pause()
+			refresh_menu()
+		EXIT: app.exit_game()

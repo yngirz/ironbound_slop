@@ -1,0 +1,10 @@
+.godot/
+*.translation
+/Сборка/
+/build/
+/*.exe
+/*.pck
+/*.zip
+/ironbound_*.json
+/ironbound_*.jsonl
+/ironbound_updates.cfg
