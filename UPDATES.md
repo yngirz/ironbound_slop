@@ -24,4 +24,4 @@
 
 Если API GitHub достиг лимита запросов, игра проверяет файл ironbound-release.json. Для каждого нового ZIP сгенерируй его из корня проекта и прикрепи к тому же релизу.
 
-    .\\build_release_manifest.ps1 -Version v1.0.2 -Repository yngirz/ironbound_slop -Directory .\\Сборка
+    .\build_release_manifest.ps1 -Version v1.0.2 -Repository yngirz/ironbound_slop -Directory .\Сборка
