@@ -17,6 +17,12 @@ const ENEMY_MOVE_SPEED := 193.0
 const SWEEP_REACH := 16.0
 const FRONT_GAP := 25.0
 const MOBS_BEFORE_BOSS := 30
+const NORMAL_MOB_XP := [8,10,18,38,62,92,134,176,224,270]
+const HARD_MOB_XP := [85,110,140,175,215,255,300,355,415,475]
+const NORMAL_CLEAR_XP := [50,95,190,360,600,1000,1600,2300,3500,5500]
+const HARD_CLEAR_XP := [580,780,1050,1350,1750,2150,2650,3400,4350,6200]
+const NORMAL_CLEAR_GOLD := [0,25,45,75,120,190,290,420,600,900]
+const HARD_CLEAR_GOLD := [145,180,240,320,430,560,720,910,1150,1500]
 const SUPPORT_SKILLS := [2,3,4,9]
 const AUTO_ORDER := [2,3,4,9,0,1,5,6,7,8,10,11]
 const EMPTY_EFFECTS := {"swing":0.0,"hurt":0.0,"enemy_hurt":0.0,"enemy_swing":0.0,"death":0.0,"heal":0.0,"blessing":0.0,
@@ -259,9 +265,8 @@ func knight_attack(knight: Dictionary, delta: float) -> bool:
 	damage *= 1 + (.35 * s.skills[0] if s.hits % 3 == 0 else 0.0) + (.55 * s.skills[3] if s.hits % 5 == 0 else 0.0)
 	if rng.randf() < knight.crit:
 		damage *= 1.7
-	credit_heal(C.KNIGHT,damage*knight.leech,knight.health,C.KNIGHT)
 	animate_knight_attack(KnightAnimation.SWORD)
-	return strike(damage*blessing(C.KNIGHT),0,1,false,false,C.KNIGHT)
+	return strike(damage*blessing(C.KNIGHT),0,1,false,false,C.KNIGHT,knight.leech)
 
 func fx(key: String, duration: float) -> void:
 	if not offline:
@@ -375,12 +380,12 @@ func fire_gunner(index: int) -> bool:
 		s.gunnerCD[index] = C.COOLDOWNS[index + 6] * (1-.04*talents[3])
 	s.gunnerAnim = .9 if index == 1 else .6
 	s.gunnerKind = index
-	s.gunnerShot = 1.90 / gunner.speed
+	s.gunnerShot = 1.50 / gunner.speed
 	match index:
 		0: return strike(scale*2.2,scale*.65,3,false,false,C.GUNNER)
 		1: return strike(scale*2.7,scale*.9,2,false,false,C.GUNNER)
 		2: return strike(scale*3.1,0,1,false,true,C.GUNNER)
-	return strike(scale*.85*blessing(C.GUNNER),0,1,false,false,C.GUNNER)
+	return strike(scale*.94*blessing(C.GUNNER),0,1,false,false,C.GUNNER)
 
 func fire_assassin(index: int, assassin: Dictionary) -> bool:
 	var talents: Array = s.assassinSkills
@@ -450,7 +455,7 @@ func sync_enemies() -> void:
 	s.enemy = null if s.enemies.is_empty() else s.enemies[0]
 	s.packLeft = s.enemies.size()
 
-func strike(damage: float, splash := 0.0, target_limit := 1, magic := false, pierce := false, source := -1) -> bool:
+func strike(damage: float, splash := 0.0, target_limit := 1, magic := false, pierce := false, source := -1, leech := 0.0) -> bool:
 	if s.enemies.is_empty() or (source >= 0 and not hero_in_range(source)):
 		return false
 	var fallen := []
@@ -471,6 +476,9 @@ func strike(damage: float, splash := 0.0, target_limit := 1, magic := false, pie
 			var effective := minf(target.hp,amount)
 			track_metric(Meter.DAMAGE,effective)
 			fight_reports.add(C.HERO_IDS[source],"damage_dealt",effective)
+			if leech > 0:
+				var maximum: float = stats(source).health
+				credit_heal(source,minf(effective*leech,maximum*.035),maximum,source)
 		target.hp -= amount
 		target.hurt = .17
 		if target.hp <= 0:
@@ -490,12 +498,18 @@ func strike(damage: float, splash := 0.0, target_limit := 1, magic := false, pie
 
 func win_battle(boss: bool) -> void:
 	s.total += 1
+	var stage: int = s.stage
+	var first_clear: bool = boss and not s.cleared[stage]
 	var early_bonus := maxi(0,12-2*s.stage) if not s.hardcore else 0
 	var hardcore_mob_bonus: int = 60+14*s.stage if s.hardcore and not boss else 0
-	var reward := roundi((4+s.stage*2+early_bonus+hardcore_mob_bonus+(45+early_bonus*5 if boss else 0))*gold_multiplier())
+	var clear_gold: int = (HARD_CLEAR_GOLD if s.hardcore else NORMAL_CLEAR_GOLD)[stage] if first_clear else 0
+	var reward := roundi((4+stage*2+early_bonus+hardcore_mob_bonus+clear_gold+(45+early_bonus*5 if boss else 0))*gold_multiplier())
 	s.gold += reward
 	fight_reports.gold(reward)
-	earn_experience(roundi((12+s.stage*5+early_bonus+(80 if boss else 0))*xp_multiplier()/3.0))
+	var xp_reward: float = (HARD_MOB_XP if s.hardcore else NORMAL_MOB_XP)[stage]
+	if boss:
+		xp_reward = (HARD_CLEAR_XP if s.hardcore else NORMAL_CLEAR_XP)[stage] if first_clear else (92+stage*5)/3.0
+	earn_experience(roundi(xp_reward*xp_multiplier()))
 	if not boss:
 		s.sealMeter += 1
 		if (rng.randf() < .0035 or s.sealMeter >= 350) and (s.seals > 0 or used() < capacity()):
@@ -506,6 +520,12 @@ func win_battle(boss: bool) -> void:
 	if boss:
 		record_progress("boss_defeated",{"duration":s.cycle,"name":C.BOSSES[s.stage],"first_clear":not s.cleared[s.stage]},true)
 		s.cleared[s.stage] = true
+		if first_clear and stage == 8 and s.seals == 0:
+			if used() < capacity():
+				s.seals = 1
+				log_entry("Получена печать для призыва Пустого короля")
+			else:
+				s.sealMeter = maxi(s.sealMeter,349)
 		if s.stage == 9:
 			s.hardcoreUnlocked = true
 			if s.farmLock:
@@ -654,6 +674,8 @@ func retreat(boss: bool) -> void:
 	if boss or fight_reports.fight.is_empty():
 		record_progress("party_wipe",{"boss":boss,"duration":s.cycle},true)
 	finish_fight_report("wipe")
+	if boss and s.stage == 9 and s.enemy != null and s.enemy.b:
+		s.seals += 1
 	refund_queued_seal()
 	clear_encounter()
 	s.rest = REST_TIME

@@ -285,8 +285,9 @@ func test_assassin_and_loot() -> void:
 	for tier in range(4):
 		sum_mobs += game.loot_odds(false,tier)
 		sum_bosses += game.loot_odds(true,tier)
-	expect(is_equal_approx(sum_mobs,.18) and is_equal_approx(sum_bosses,.75),"exclusive drop odds add up to actual starter item chance")
-	expect(is_equal_approx(game.loot_odds(false,3),.18*.012) and is_equal_approx(game.loot_odds(true,3),.08*.75) and game.loot_odds(true,0) == 0,"legendary and boss rarity thresholds are exact")
+	expect(is_equal_approx(sum_mobs,.18) and is_equal_approx(sum_bosses,1.0),"exclusive drop odds add up to actual starter item chance")
+	expect(is_equal_approx(game.loot_odds(false,3),.18*.012) and is_equal_approx(game.loot_odds(true,3),.08) and game.loot_odds(true,0) == 0,"legendary and boss rarity thresholds are exact")
+	game.s.cleared[8] = true
 	expect(is_equal_approx(game.equipment_drop_chance(false,8),.04) and is_equal_approx(game.equipment_drop_chance(true,8),1.0/3),"late zone previews use the base odds")
 	var normal_power := game.item_power_bounds(0,0)
 	expect(game.item_power_bounds(4,0).x > normal_power.x,"zone controls equipment power")
@@ -476,6 +477,21 @@ func test_farm_continuity() -> void:
 	expect(first_bonus > late_bonus and late_bonus > 0,"stronger equipment keeps improving with diminishing returns")
 
 func test_meter_economy_and_enemies() -> void:
+	var leech := Game.new()
+	leech.spawn_enemy()
+	leech.s.heroX[0] = 100.0
+	leech.s.enemy.x = 127.0
+	leech.s.enemy.hp = 1.0
+	leech.s.hp = 200.0
+	leech.strike(500.0,0,1,false,false,0,.125)
+	expect(is_equal_approx(leech.s.hp,200.125),"overkill does not inflate knight lifesteal")
+	var gate := Game.new()
+	gate.s.stage = 8
+	gate.win_battle(true)
+	expect(gate.s.stage == 9 and gate.s.seals == 1 and gate.summon(),"first zone nine boss guarantees access to the final boss")
+	gate.spawn_enemy()
+	gate.retreat(true)
+	expect(gate.s.seals == 1,"final boss defeat refunds the seal")
 	var hard := Game.new()
 	hard.s.hardcore = true
 	hard.win_battle(false)
@@ -775,6 +791,8 @@ func test_ui() -> void:
 	await process_frame
 	var game = app.game
 	expect(app.pages.page == 0 and find_button("Gear0") != null,"main scene launches")
+	var version := app.arena.find_child("GameVersion",true,false) as Label
+	expect(version != null and version.text == "v"+str(ProjectSettings.get_setting("application/config/version")) and version.position.x < app.gold_icon.position.x,"build version is shown before the right-aligned currency")
 	var animation = app.battle.KnightAnimation
 	var atlas: Texture2D = app.battle.texture("knight_atlas")
 	expect(atlas != null and Rect2(Vector2.ZERO,atlas.get_size()).encloses(animation.atlas_region(15,atlas.get_size())),"knight atlas includes the final pose")
@@ -1028,7 +1046,7 @@ func test_ui() -> void:
 	expect(loot_table != null,"loot opens even when previewing a locked zone")
 	var legendary := loot_table.get_node("LootRarity3") as Button
 	var common := loot_table.get_node("LootRarity0") as Button
-	expect(legendary.position.y < common.position.y and legendary.get_node("MobOdds").text == "0,05 %" and legendary.get_node("BossOdds").text == "2,67 %","loot lists legendary first with exact percentages in separate columns")
+	expect(legendary.position.y < common.position.y and legendary.get_node("MobOdds").text == "0,05 %" and legendary.get_node("BossOdds").text == "8 %","loot lists legendary first with exact percentages in separate columns")
 	expect(common.get_node("BossOdds").text == "0 %","common is last and absent from boss drops")
 	await capture("19-loot-popup.png")
 	await click("LootRarity3")
@@ -1036,7 +1054,7 @@ func test_ui() -> void:
 	var dagger := items.find_child("Item0_3",true,false) as Panel
 	var shell := items.find_child("Item2_0",true,false) as Panel
 	expect(items.get_child(0).get_child_count() == 14 and dagger.get_child(0).texture != null,"expanded rarity displays all fourteen named item variants and icons")
-	expect(dagger.get_node("MobOdds").text == "0,0015 %" and dagger.get_node("BossOdds").text == "0,08333 %" and shell.get_node("BossOdds").text == "0,33333 %","individual weapon and shared item odds retain their different weights")
+	expect(dagger.get_node("MobOdds").text == "0,0015 %" and dagger.get_node("BossOdds").text == "0,25 %" and shell.get_node("BossOdds").text == "1 %","individual weapon and shared item odds retain their different weights")
 	await capture("25-loot-expanded.png")
 	await wheel_on(items,MOUSE_BUTTON_WHEEL_DOWN,8)
 	expect(items.scroll_vertical > 0,"expanded item list scrolls without moving the map")

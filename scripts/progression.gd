@@ -99,7 +99,7 @@ func loot_multiplier() -> float:
 	return 1.0+.04*master("luck")+upper_bonus("luck",.04,.06)
 
 func effective_item_power(raw: float) -> float:
-	return raw if raw <= 25 else 25+120*(sqrt(1+(raw-25)/180.0)-1)
+	return raw if raw <= 25 else 25+100*(sqrt(1+(raw-25)/190.0)-1)
 
 func item_stats(item: Variant, hero: int) -> Dictionary:
 	var power := 0.0 if item == null else effective_item_power(float(item.power))
@@ -119,7 +119,7 @@ func item_stats(item: Variant, hero: int) -> Dictionary:
 
 func priest_healing() -> float:
 	var priest := stats(C.PRIEST)
-	return (priest.health*.14+priest.damage*.55)*(1+.12*s.priestSkills[0]+.10*s.priestSkills[5])
+	return (priest.health*.15+priest.damage*.85)*(1+.12*s.priestSkills[0]+.10*s.priestSkills[5])
 
 func legacy_max_health(hero: int) -> float:
 	var maximum: float = [600,420,480,450][hero]+[120,84,96,92][hero]*(hero_level(hero)-1)
@@ -157,7 +157,7 @@ func stats(hero: int) -> Dictionary:
 	match hero:
 		0:
 			result.dr = minf(.65,.08 * s.skills[1])
-			result.leech = .05 * s.skills[2]
+			result.leech = .025 * s.skills[2]
 			result.regen = result.health * (.008 / 6.0)
 			result.drop = drop_chance()
 		1:
@@ -245,7 +245,8 @@ func experience(hero: int) -> int:
 	return int(s[XP_KEYS[hero]])
 
 func need_xp(hero: int = 0) -> int:
-	return 90 + floori(42 * pow(hero_level(hero),1.35))
+	var level := hero_level(hero)
+	return 90 + floori(42*pow(level,1.35 if level < 5 else 1.15)* (1.0 if level < 5 else pow(5.0,.2)))
 
 func highest_active_level() -> int:
 	var highest := 1
@@ -307,10 +308,10 @@ func can_rank(hero: int, index: int) -> bool:
 
 func talent_price(_hero: int, index: int) -> int:
 	var tier := 0 if index < 3 else (1 if index < 5 else 2)
-	return [60,1700,20000][tier]
+	return [60,1050,9000][tier]
 
 func respec_price(_hero: int) -> int:
-	return 12500
+	return 4500
 
 func buy_talent(hero: int, index: int) -> bool:
 	if not can_rank(hero,index):
@@ -351,7 +352,7 @@ func legacy_price(key: String, tier: int) -> int:
 		return -1
 	if tier == 0:
 		if key == "slots":
-			return [0,240,1600,30000][current]
+			return [0,240,1100,12500][current]
 		return roundi(int(C.LEGACY[key][5][current])*(2.5+current*1.6))
 	return roundi([0,8500,55000,240000][tier]*pow(current+1,1.75))
 
@@ -512,7 +513,9 @@ func sell_bag(ids: Array = []) -> int:
 	return count
 
 func sale_price(item: Dictionary) -> int:
-	return roundi(float(item.power)*2*gold_multiplier()*(1+upper_bonus("bag",.08,.12)))
+	var raw := float(item.power)
+	var effective := effective_item_power(raw)
+	return roundi((effective*2.0+(raw-effective)*.45)*gold_multiplier()*(1+upper_bonus("bag",.08,.12)))
 
 func record_progress(_event: String, _fields: Dictionary = {}, _snapshot := false) -> void:
 	pass
@@ -521,14 +524,14 @@ func drop_chance(zone: int = -1) -> float:
 	if zone < 0:
 		zone = s.stage
 	var fortune: int = s.skills[4] if active(C.KNIGHT) else 0
-	var bonus: float = [.42,.33,.24,.15,.09,.03,0.0,0.0,0.0,0.0][zone] if not s.hardcore else 0.0
+	var bonus: float = [.42,.33,.24,.15,.09,.03,0.0,0.0,0.0,0.0][zone] if not s.hardcore else .09+.008*zone
 	return minf(.65,(.12+bonus+.02*fortune+.02*s.meta.luck)*loot_multiplier())*EQUIPMENT_DROP_SCALE
 
 func equipment_drop_chance(boss: bool, zone: int = -1) -> float:
 	if zone < 0:
 		zone = s.stage
 	if boss:
-		return .75 if not s.hardcore and zone < 3 else EQUIPMENT_DROP_SCALE
+		return 1.0 if not s.cleared[zone] else (.55 if s.hardcore else EQUIPMENT_DROP_SCALE)
 	return drop_chance(zone)
 
 func rarity_threshold(boss: bool, quality: int) -> float:
@@ -547,7 +550,7 @@ func item_power_bounds(zone: int, quality: int) -> Vector2i:
 	return Vector2i(roundi(base*.65),roundi(base*1.4))
 
 func item_power_scale(zone: int, quality: int) -> float:
-	return 9*pow(1.65,zone)*(1.8 if s.hardcore else 1.0)*(1+quality*.5)
+	return 9*pow(1.60,zone)*(1.55 if s.hardcore else 1.0)*(1+quality*.5)
 
 func loot(boss: bool, chance_override := -1.0) -> void:
 	var chance := equipment_drop_chance(boss) if chance_override < 0 else chance_override

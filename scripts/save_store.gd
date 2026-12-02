@@ -122,15 +122,24 @@ func clean_enemy(raw: Variant, fallback_slot: int, data: Dictionary, legacy := f
 		attack *= (1.30/1.65 if boss else pow(1.56/1.60,stage))*(1.55/1.8 if data.hardcore else 1.0)
 	var armor := Progress.C.encounter_armor(stage,boss,data.hardcore)
 	var saved_armor := clampf(safe_number(raw.get("armor"),armor),0,.5)
-	if safe_number(raw.get("balanceRevision"),0) == 2:
-		if not data.hardcore and stage < 4:
-			var old_health: float = ([1197,2500,3900,5600] if boss else [325,510,760,1100])[stage]
-			var old_attack: float = ([55,91,133,182] if boss else [10,16,24,38])[stage]
-			var factor := Progress.C.encounter_health(stage,boss,false)/old_health
-			health *= factor
-			maximum *= factor
-			attack *= Progress.C.encounter_attack(stage,boss,false)/old_attack
-	elif raw.get("balanceRevision") != Progress.C.BALANCE_REVISION:
+	var revision := int(safe_number(raw.get("balanceRevision"),0))
+	if revision in [2,3]:
+		var old_health := Progress.C.encounter_health(stage,boss,data.hardcore)
+		var old_attack := Progress.C.encounter_attack(stage,boss,data.hardcore)
+		if data.hardcore:
+			old_health = ([31000,36500,41000,52000,64000,78000,96000,118000,145000,258000] if boss else [10500,11500,13200,15200,17700,20500,24000,28000,33000,40000])[stage]
+			old_attack = ([720,775,830,960,1120,1280,1480,1710,2010,2750] if boss else [240,280,330,380,445,510,590,680,775,900])[stage]
+		elif boss and stage >= 5:
+			old_health = [11500,16400,26000,39000,69000][stage-5]
+			old_attack = [340,448,610,820,1280][stage-5]
+		elif revision == 2 and stage < 4:
+			old_health = ([1197,2500,3900,5600] if boss else [325,510,760,1100])[stage]
+			old_attack = ([55,91,133,182] if boss else [10,16,24,38])[stage]
+		var factor := Progress.C.encounter_health(stage,boss,data.hardcore)/old_health
+		health *= factor
+		maximum *= factor
+		attack *= Progress.C.encounter_attack(stage,boss,data.hardcore)/old_attack
+	elif revision < 2:
 		var factor := Progress.C.encounter_health(stage,boss,data.hardcore)/previous_max
 		health *= factor
 		maximum *= factor
