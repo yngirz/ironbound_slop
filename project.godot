@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="IRONBOUND"
-config/version="1.0.3"
+config/version="1.0.4"
 config/description="Party Update 15 · Native Godot port"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Godot/app_userdata/IRONBOUND IV"

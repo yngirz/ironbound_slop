@@ -91,11 +91,11 @@ func test_systems() -> void:
 	expect(game.s.activeTime == active_time,"pause freezes sim")
 	game.s.paused = false
 	game.s.farmLock = true
-	game.s.kills = Game.MOBS_BEFORE_BOSS
+	game.s.kills = Game.route_goal(0,false)
 	roll_pack(game,2)
 	expect(not game.s.enemy.b,"farm suppresses automatic boss")
 	game.s.farmLock = false
-	game.s.kills = Game.MOBS_BEFORE_BOSS-1
+	game.s.kills = Game.route_goal(0,false)-1
 	roll_pack(game,2)
 	expect(not game.s.enemy.b,"the boss waits until the location route is complete")
 	var other: Dictionary = game.s.enemies[1]
@@ -110,9 +110,12 @@ func test_systems() -> void:
 	expect(not game.travel_to(3) and game.travel_to(0),"map guards and backtracking")
 	game.s.frontier = 9
 	expect(game.travel_to(9) and game.s.seals == 2,"travel final area")
+	expect(not game.can_summon(),"final boss waits for the full route")
+	game.s.kills = Game.route_goal(9,false)
 	expect(game.summon() and game.s.seals == 1 and not game.summon(),"final boss consumes one seal")
 	expect(game.travel_to(8) and game.s.seals == 2,"refund unspawned summon on travel")
 	game.travel_to(9)
+	game.s.kills = Game.route_goal(9,false)
 	game.summon()
 	game.tick(.25)
 	expect(game.s.enemy.b,"final boss spawn")
@@ -174,11 +177,12 @@ func test_systems() -> void:
 	campaign.s.hardcoreUnlocked = true
 	campaign.set_difficulty(true)
 	for zone in range(9):
-		campaign.s.kills = Game.MOBS_BEFORE_BOSS
+		campaign.s.kills = Game.route_goal(zone,true)
 		campaign.spawn_enemy()
 		expect(campaign.s.enemy.b and campaign.s.stage == zone,"hardcore boss at stage %d" % (zone+1))
 		campaign.strike(campaign.s.enemy.hp,0,1,true)
 	campaign.s.seals = 1
+	campaign.s.kills = Game.route_goal(9,true)
 	expect(campaign.summon(),"hardcore final boss accepts seal")
 	campaign.spawn_enemy()
 	campaign.strike(campaign.s.enemy.hp,0,1,true)
@@ -486,12 +490,17 @@ func test_meter_economy_and_enemies() -> void:
 	leech.strike(500.0,0,1,false,false,0,.125)
 	expect(is_equal_approx(leech.s.hp,200.125),"overkill does not inflate knight lifesteal")
 	var gate := Game.new()
+	gate.s.level = 4
+	gate.earn_experience(gate.need_xp())
+	expect(gate.hero_level(0) == 5 and gate.points(0) == 3,"level five grants an additional talent point")
 	gate.s.stage = 8
 	gate.win_battle(true)
-	expect(gate.s.stage == 9 and gate.s.seals == 1 and gate.summon(),"first zone nine boss guarantees access to the final boss")
+	expect(gate.s.stage == 9 and gate.s.seals == 1 and not gate.can_summon(),"first zone nine boss grants the seal for the final route")
+	gate.s.kills = Game.route_goal(9,false)
+	expect(gate.summon(),"the seal becomes usable when the final route is cleared")
 	gate.spawn_enemy()
 	gate.retreat(true)
-	expect(gate.s.seals == 1,"final boss defeat refunds the seal")
+	expect(gate.s.seals == 1 and float(gate.s.kills)/Game.route_goal(9,false) >= .94,"final boss defeat refunds the seal and preserves most route progress")
 	var hard := Game.new()
 	hard.s.hardcore = true
 	hard.win_battle(false)
@@ -571,6 +580,7 @@ func test_playtest_features() -> void:
 	game.s.frontier = 9
 	game.s.seals = 2
 	game.s.farmLock = true
+	game.s.kills = Game.route_goal(9,false)
 	game.tick(.1)
 	expect(game.s.enemy != null and game.s.enemy.b and game.s.seals == 1,"final farm spends exactly one seal starting a boss")
 	game.strike(game.s.enemy.hp,0,1,true)
@@ -666,7 +676,7 @@ func test_compact_fight_reports() -> void:
 	for batch in batches:
 		count += int(batch.data.fight_count)
 		rewards += int(batch.data.battle_gold)
-	expect(count == 120 and rewards == expected_gold,"batches preserve every normal fight and exact combat reward")
+	expect(count == 120 and rewards == expected_gold+48,"batches preserve every normal fight, including the four route milestone bonuses")
 	var summary: Dictionary = batches[0].data
 	expect(summary.heroes.knight.damage_dealt > 0 and summary.heroes.knight.damage_taken > 0 and summary.heroes.knight.min_hp < 600 and summary.heroes.knight.armor_absorbed > 0,"hero summary records outgoing damage, health loss, low point and armor")
 	expect(summary.heroes.knight.shield_absorbed == 5000 and summary.heroes.priest.healing_done == 1000 and summary.heroes.knight.healing_received == 1000 and summary.heroes.assassin.dodges > 0,"hero summary separates shields, healing source and target, and dodge count")
@@ -947,11 +957,11 @@ func test_ui() -> void:
 	app.update_stage_bar(.05)
 	expect(app.stage_bar.value > prior_fill and app.stage_bar.value < app.stage_bar_target,"zone route visibly eases toward a new kill total")
 	app.update_stage_bar(1.0)
-	expect(is_equal_approx(app.stage_bar.value,4.0/Game.MOBS_BEFORE_BOSS) and app.xp_bar.value > .7 and app.stage_bar.position.y < app.xp_bar.position.y,"progress bars show current stage and level")
+	expect(is_equal_approx(app.stage_bar.value,4.0/Game.route_goal(0,false)) and app.xp_bar.value > .7 and app.stage_bar.position.y < app.xp_bar.position.y,"progress bars show current stage and level")
 	expect(app.stage.text == "Обычный · 1" and app.stage.get_theme_color("font_color") == app.NORMAL_DIFFICULTY_COLOR,"normal footer shows the zone number in the normal difficulty color")
 	var skull = app.boss_badge.find_child("BossSkull",false,false)
-	expect(app.stage_bar.tooltip_text.contains("4 из %d" % Game.MOBS_BEFORE_BOSS) and app.boss_badge.position.x == app.stage_bar.get_rect().end.x and skull.texture == app.BOSS_SKULL,"mob count ends at the red boss skull")
-	game.s.kills = Game.MOBS_BEFORE_BOSS
+	expect(app.stage_bar.tooltip_text.contains("4 из %d" % Game.route_goal(0,false)) and app.boss_badge.position.x == app.stage_bar.get_rect().end.x and skull.texture == app.BOSS_SKULL,"mob count ends at the red boss skull")
+	game.s.kills = Game.route_goal(0,false)
 	app.paint()
 	app.update_stage_bar(1.0)
 	expect(app.stage_bar.value == 1.0 and app.boss_badge.tooltip_text.ends_with("Доступен"),"finishing the mob track highlights the available boss")
@@ -959,7 +969,8 @@ func test_ui() -> void:
 	game.s.stage = 8
 	game.s.hardcore = true
 	game.s.farmLock = true
-	game.s.kills = 12
+	var hard_route := Game.route_goal(8,true)
+	game.s.kills = roundi(.4*hard_route)
 	app.paint()
 	expect(app.stage.text == "Хардкор · 9" and app.stage.get_theme_color("font_color") == app.HARDCORE_DIFFICULTY_COLOR and app.objective.text.is_empty(),"hardcore footer shows the single zone number without farm text")
 	expect(is_equal_approx(app.stage_bar.value,.4) and app.boss_badge.tooltip_text.begins_with(Game.C.BOSSES[8]),"traveling to another area displays its own mob count and names the boss")
@@ -974,20 +985,20 @@ func test_ui() -> void:
 	app.paint_stage_progress(reclear.s)
 	expect(is_zero_approx(app.stage_bar.value),"a new visit to a cleared location begins empty")
 	var stages: Array[int] = []
-	for _kill in range(Game.MOBS_BEFORE_BOSS+2):
+	for _kill in range(hard_route+2):
 		reclear.spawn_enemy()
 		reclear.strike(1.0e9)
 		app.paint_stage_progress(reclear.s)
 		app.update_stage_bar(1.0)
-		stages.append(roundi(app.stage_bar.value*100))
-	expect(stages[0] == 3 and stages[14] == 50 and stages[28] == 97 and stages[29] == 100 and stages[30] == 3 and stages[31] == 7,"actual mob kills fill the complete route and start a fresh pass in a cleared location")
+		stages.append(roundi(app.stage_bar.value*hard_route))
+	expect(stages[0] == 1 and stages[hard_route-2] == hard_route-1 and stages[hard_route-1] == hard_route and stages[hard_route] == 1 and stages[hard_route+1] == 2,"actual mob kills fill the complete route and start a fresh pass in a cleared location")
 	await capture("location-progress-reclear.png")
-	reclear.s.kills = 190
+	reclear.s.kills = hard_route+10
 	reclear.spawn_enemy()
 	reclear.strike(1.0e9)
 	app.paint_stage_progress(reclear.s)
 	app.update_stage_bar(1.0)
-	expect(is_equal_approx(app.stage_bar.value,11.0/Game.MOBS_BEFORE_BOSS),"a saved farm count continues to cycle after another mob is killed")
+	expect(is_equal_approx(app.stage_bar.value,11.0/hard_route),"a saved farm count continues to cycle after another mob is killed")
 	game.s.stage = 0
 	game.s.hardcore = false
 	game.s.farmLock = false
@@ -1291,7 +1302,7 @@ func test_ui() -> void:
 	await click_button(app.pause)
 	await click_button(app.farm)
 	expect(not game.s.paused and not game.s.farmLock,"pause and farm toggled off")
-	game.s.kills = Game.MOBS_BEFORE_BOSS
+	game.s.kills = Game.route_goal(game.s.stage,game.s.hardcore)
 	game.s.cycle = 1.0
 	game.spawn_enemy()
 	reach_contact(game)

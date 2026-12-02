@@ -16,11 +16,13 @@ const HERO_MOVE_SPEEDS := [126.0,107.0,109.0,156.0]
 const ENEMY_MOVE_SPEED := 193.0
 const SWEEP_REACH := 16.0
 const FRONT_GAP := 25.0
-const MOBS_BEFORE_BOSS := 30
-const NORMAL_MOB_XP := [8,10,18,38,62,92,134,176,224,270]
-const HARD_MOB_XP := [85,110,140,175,215,255,300,355,415,475]
+const NORMAL_ROUTE := [40,125,190,325,410,470,530,600,660,720]
+const HARD_ROUTE := [115,150,210,250,295,330,385,420,470,510]
+const ROUTE_SECTIONS := 5
+const NORMAL_MOB_XP := [8,10,18,38,62,92,134,176,224,165]
+const HARD_MOB_XP := [68,88,112,140,172,204,240,284,332,305]
 const NORMAL_CLEAR_XP := [50,95,190,360,600,1000,1600,2300,3500,5500]
-const HARD_CLEAR_XP := [580,780,1050,1350,1750,2150,2650,3400,4350,6200]
+const HARD_CLEAR_XP := [465,625,840,1080,1400,1720,2120,2720,3480,4960]
 const NORMAL_CLEAR_GOLD := [0,25,45,75,120,190,290,420,600,900]
 const HARD_CLEAR_GOLD := [145,180,240,320,430,560,720,910,1150,1500]
 const SUPPORT_SKILLS := [2,3,4,9]
@@ -78,7 +80,9 @@ func tick(delta: float) -> void:
 	s.cycle += delta
 	if s.enemy == null:
 		if s.stage == 9 and s.farmLock and not s.attempt:
-			if not summon():
+			if can_summon():
+				summon()
+			elif s.cleared[9] and s.seals <= 0:
 				leave_final_farm()
 				return
 		if s.cycle >= RUN_TIME:
@@ -411,13 +415,16 @@ func fire_assassin(index: int, assassin: Dictionary) -> bool:
 	var crit := 1.7 if rng.randf() < assassin.crit else 1.0
 	return strike(assassin.damage*crit*blessing(C.ASSASSIN),0,1,false,false,C.ASSASSIN)
 
+static func route_goal(zone: int, hardcore: bool) -> int:
+	return (HARD_ROUTE if hardcore else NORMAL_ROUTE)[zone]
+
 func spawn_enemy() -> void:
 	finish_fight_report("replaced")
 	end_shadow()
 	recover_downed_allies()
 	encounter_serial += 1
 	var stage := int(s.stage)
-	var boss: bool = s.attempt or (not s.farmLock and not s.cleared[stage] and stage < 9 and s.kills >= MOBS_BEFORE_BOSS)
+	var boss: bool = s.attempt or (not s.farmLock and not s.cleared[stage] and stage < 9 and s.kills >= route_goal(stage,s.hardcore))
 	var count := 1 if boss else rng.randi_range(1,2 if stage < 2 else 3)
 	s.encounterSize = count
 	s.enemies.clear()
@@ -500,15 +507,22 @@ func win_battle(boss: bool) -> void:
 	s.total += 1
 	var stage: int = s.stage
 	var first_clear: bool = boss and not s.cleared[stage]
+	var goal := route_goal(stage,s.hardcore)
+	var checkpoint: int = int((s.kills+1)*ROUTE_SECTIONS/float(goal)) if not boss and not s.cleared[stage] else 0
+	var reached: bool = checkpoint > 0 and checkpoint < ROUTE_SECTIONS and (s.kills+1)*ROUTE_SECTIONS == goal*checkpoint
 	var early_bonus := maxi(0,12-2*s.stage) if not s.hardcore else 0
 	var hardcore_mob_bonus: int = 60+14*s.stage if s.hardcore and not boss else 0
 	var clear_gold: int = (HARD_CLEAR_GOLD if s.hardcore else NORMAL_CLEAR_GOLD)[stage] if first_clear else 0
 	var reward := roundi((4+stage*2+early_bonus+hardcore_mob_bonus+clear_gold+(45+early_bonus*5 if boss else 0))*gold_multiplier())
+	if reached:
+		reward += roundi((12+stage*5)*gold_multiplier())
 	s.gold += reward
 	fight_reports.gold(reward)
 	var xp_reward: float = (HARD_MOB_XP if s.hardcore else NORMAL_MOB_XP)[stage]
 	if boss:
 		xp_reward = (HARD_CLEAR_XP if s.hardcore else NORMAL_CLEAR_XP)[stage] if first_clear else (92+stage*5)/3.0
+	elif s.hardcore or stage > 0:
+		xp_reward *= 30.0/goal
 	earn_experience(roundi(xp_reward*xp_multiplier()))
 	if not boss:
 		s.sealMeter += 1
@@ -547,8 +561,13 @@ func win_battle(boss: bool) -> void:
 			log_entry("Открыта область · " + C.ZONES[s.frontier])
 	else:
 		s.kills += 1
-		if s.kills == MOBS_BEFORE_BOSS and not s.farmLock and not s.cleared[s.stage] and s.stage < 9:
-			log_entry("Босс готов к вызову")
+		if reached:
+			log_entry("Маршрут пройден на %d%% · бонус золота" % (checkpoint*20))
+		elif s.kills == goal and not s.cleared[stage]:
+			if stage == 9:
+				log_entry("Путь к Пустому королю открыт")
+			elif not s.farmLock:
+				log_entry("Босс готов к вызову")
 	changed()
 
 func boss_charging(attacker: Dictionary) -> bool:
@@ -680,11 +699,13 @@ func retreat(boss: bool) -> void:
 	clear_encounter()
 	s.rest = REST_TIME
 	if boss:
-		s.kills = 0
+		var goal := route_goal(s.stage,s.hardcore)
+		s.kills = clampi(s.kills,0,goal-ceili(goal*.05))
 	log_entry("Отряд отступил от босса." if boss else "Отряд отступил.")
 
 func can_summon() -> bool:
-	return s.stage == 9 and not s.done and not s.attempt and s.seals > 0 and (s.enemy == null or not s.enemy.b)
+	return s.stage == 9 and not s.done and not s.attempt and s.seals > 0 and (s.enemy == null or not s.enemy.b) and (
+		s.cleared[9] or s.kills >= route_goal(9,s.hardcore))
 
 func summon() -> bool:
 	if not can_summon():

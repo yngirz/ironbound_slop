@@ -323,11 +323,11 @@ func build_stage_progress() -> void:
 	stage_bar.name = "StageProgress"
 	stage_bar.step = 0.0
 	stage_bar.mouse_filter = Control.MOUSE_FILTER_PASS
-	for mark in range(1,5):
+	for mark in range(1,Combat.ROUTE_SECTIONS):
 		var line := ColorRect.new()
 		line.color = Color("#24131cae")
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var x := roundf(track.size.x*mark/5.0)
+		var x := roundf(track.size.x*mark/float(Combat.ROUTE_SECTIONS))
 		UI.put(stage_bar,line,Rect2(x-1,2,2,track.size.y-4))
 	boss_badge = UI.plate(arena,Rect2(track.end.x,343,33,24),UI.INK,UI.BORDER)
 	boss_badge.name = "StageBoss"
@@ -341,10 +341,10 @@ func paint_stage_progress(data: Dictionary) -> void:
 	var color := HARDCORE_DIFFICULTY_COLOR if data.hardcore else NORMAL_DIFFICULTY_COLOR
 	stage.text = "%s · %d" % ["Хардкор" if data.hardcore else "Обычный",zone+1]
 	stage.add_theme_color_override("font_color",color)
-	var goal := Combat.MOBS_BEFORE_BOSS
+	var goal := Combat.route_goal(zone,data.hardcore)
 	var kills := maxi(0,data.kills)
 	var cleared: bool = data.cleared[zone]
-	var repeats: bool = cleared or data.farmLock or zone == 9
+	var repeats: bool = cleared or (data.farmLock and zone < 9)
 	# Keep a completed route visible until the next kill starts the next pass.
 	var killed := 1+posmod(kills-1,goal) if repeats and kills > 0 else mini(kills,goal)
 	var fighting: bool = data.enemy != null and data.enemy.b
@@ -357,8 +357,8 @@ func paint_stage_progress(data: Dictionary) -> void:
 		stage_bar.value = 0.0
 	stage_bar_target = progress
 	stage_bar.tooltip_text = "Маршрут локации · %d из %d мобов" % [killed,goal]
-	var ready: bool = game.can_summon() or data.attempt or (not repeats and kills >= goal)
-	var status := "Нужна печать призыва" if zone == 9 else "Зачистите локацию"
+	var ready: bool = game.can_summon() or data.attempt or (zone < 9 and not repeats and kills >= goal)
+	var status := "Нужна печать призыва" if zone == 9 and kills >= goal else "Зачистите локацию"
 	var badge_color := UI.BORDER
 	if fighting:
 		status = "В бою"
@@ -578,6 +578,7 @@ func paint() -> void:
 	farm.set_pressed_no_signal(data.farmLock)
 	farm.tooltip_text = "Тратит по одной печати на бой. По окончании печатей отряд возвращается на локацию 9." if data.stage == 9 else "Остаться в области и фармить без автоматического вызова босса."
 	summon.disabled = not game.can_summon()
+	summon.tooltip_text = "Сначала пройдите маршрут Пустого короля." if data.stage == 9 and not data.cleared[9] and data.kills < Combat.route_goal(9,data.hardcore) else "Печать открывает бой с Пустым королём на десятом этапе."
 	summon.text = "Призвать короля · %d" % data.seals if data.stage == 9 else "Босс автоматически"
 	var cooldown_group := 0
 	for position in range(game.party_capacity()-1,-1,-1):

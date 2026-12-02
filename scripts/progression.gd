@@ -275,11 +275,12 @@ func earn_experience(amount: int) -> void:
 		while experience(hero) >= need_xp(hero):
 			s[xp_key] -= need_xp(hero)
 			s[level_key] += 1
-			s[POINT_KEYS[hero]] += 1
+			var points_gained := 2 if hero_level(hero) % 5 == 0 else 1
+			s[POINT_KEYS[hero]] += points_gained
 			if s[hp_key(hero)] > 0:
 				s[hp_key(hero)] = stats(hero).health
 			record_progress("level_up",{"hero":C.HERO_IDS[hero],"level":hero_level(hero)},true)
-			log_entry("%s · уровень %d · +1 талант" % [C.SHORT[hero],hero_level(hero)])
+			log_entry("%s · уровень %d · +%d к талантам" % [C.SHORT[hero],hero_level(hero),points_gained])
 
 func grant_point() -> void:
 	for key in POINT_KEYS:
