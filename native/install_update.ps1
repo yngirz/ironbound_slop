@@ -3,6 +3,11 @@ $env:PSModulePath = Join-Path $PSHOME 'Modules'
 $directory = Split-Path -Parent $gameExe
 $work = Join-Path $directory ('.ironbound-update-' + $gamePid)
 $names = @('IRONBOUND_IV.exe', 'IRONBOUND_IV.pck')
+$targets = @{
+    'IRONBOUND_IV.exe' = $gameExe
+    'IRONBOUND_IV.pck' = [IO.Path]::ChangeExtension($gameExe, '.pck')
+}
+$errorLog = Join-Path (Split-Path -Parent $archive) 'ironbound-update-error.log'
 $changed = @()
 $canStart = $false
 $cleanup = $true
@@ -16,7 +21,10 @@ try {
     try { $actualSha = [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-','') }
     finally { $hasher.Dispose(); $stream.Dispose() }
     if ($actualSha -ine $expectedSha) { throw 'Checksum mismatch.' }
-    if ((Split-Path -Leaf $gameExe) -ine $names[0]) { throw 'Unexpected executable name.' }
+    if ([IO.Path]::GetExtension($gameExe) -ine '.exe' -or
+        -not [IO.File]::Exists($targets[$names[0]]) -or -not [IO.File]::Exists($targets[$names[1]])) {
+        throw 'The installed EXE or its matching PCK could not be found.'
+    }
     New-Item -ItemType Directory -Path $work | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead($archive)
@@ -38,15 +46,16 @@ try {
         }
     } finally { $zip.Dispose() }
     foreach ($name in $names) {
-        [IO.File]::Replace((Join-Path $work $name),(Join-Path $directory $name),(Join-Path $work ($name + '.previous')))
+        [IO.File]::Replace((Join-Path $work $name),$targets[$name],(Join-Path $work ($name + '.previous')))
         $changed += $name
     }
     Start-Process -FilePath $gameExe -WorkingDirectory $directory -ArgumentList @('--','--ironbound-skip-update')
     $canStart = $false
 } catch {
+    try { [IO.File]::WriteAllText($errorLog,($_ | Out-String)) } catch {}
     foreach ($name in $changed) {
         try {
-            [IO.File]::Replace((Join-Path $work ($name + '.previous')),(Join-Path $directory $name),(Join-Path $work ($name + '.failed')))
+            [IO.File]::Replace((Join-Path $work ($name + '.previous')),$targets[$name],(Join-Path $work ($name + '.failed')))
         } catch {
             $cleanup = $false
         }
