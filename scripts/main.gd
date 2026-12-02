@@ -40,6 +40,7 @@ var skill_cooldown_frames: Array[StyleBox] = []
 var skill_idle_frames: Array[StyleBox] = []
 var textures := {}
 var gold: Label
+var gold_icon: TextureRect
 var place: Label
 var enemy: Label
 var stage: Label
@@ -142,12 +143,15 @@ func construct() -> void:
 	drag_handle.gui_input.connect(drag_battle)
 	UI.put(arena,drag_handle,Rect2(1,1,618,42))
 	UI.heading(arena,"✦ IRONBOUND",Rect2(10,1,172,42),21,HORIZONTAL_ALIGNMENT_LEFT)
-	UI.picture(arena,icon("coin"),Rect2(190,7,28,28))
-	gold = UI.strong(UI.label(arena,"",Rect2(221,1,104,42),17,UI.GOLD))
+	gold_icon = UI.picture(arena,icon("coin"),Rect2(190,7,28,28))
+	gold = UI.strong(UI.label(arena,"",Rect2(221,1,104,42),17,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
 	pause = UI.button(arena,"Пауза",Rect2(332,6,63,29),toggle_pause,15)
 	collapse = UI.button(arena,"Меню",Rect2(399,6,62,29),toggle_compact,15)
 	settings = UI.button(arena,"Настройки",Rect2(465,6,87,29),func(): switch_page(7),14)
 	settings.name = "Settings"
+	var minimize := UI.button(arena,"−",Rect2(556,6,27,29),func(): tray.minimize(),18)
+	minimize.name = "MinimizeGame"
+	minimize.tooltip_text = "Свернуть в трей"
 	var close := UI.button(arena,"×",Rect2(587,6,27,29),close_game,18)
 	close.name = "CloseGame"
 	close.tooltip_text = "Свернуть в трей. Для выхода используй меню значка."
@@ -543,6 +547,8 @@ func paint() -> void:
 	while font_size > 9 and UI.bold.get_string_size(gold.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x > gold.size.x:
 		font_size -= 1
 	gold.add_theme_font_size_override("font_size",font_size)
+	var gold_width := UI.bold.get_string_size(gold.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+	gold_icon.position.x = roundf(gold.position.x+gold.size.x-gold_width-gold_icon.size.x-4)
 	place.text = C.ZONES[data.stage]
 	if data.rest > 0:
 		enemy.text = "Отдых · %d с" % ceili(data.rest)
