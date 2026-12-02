@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
 $directory = Split-Path -Parent $gameExe
 $work = Join-Path $directory ('.ironbound-update-' + $gamePid)
 $names = @('IRONBOUND_IV.exe', 'IRONBOUND_IV.pck')
@@ -10,7 +11,11 @@ try {
     $gameProcess = Get-Process -Id $gamePid -ErrorAction SilentlyContinue
     if ($gameProcess -and -not $gameProcess.WaitForExit(20000)) { throw 'The game is still running.' }
     $canStart = $true
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expectedSha) { throw 'Checksum mismatch.' }
+    $stream = [IO.File]::OpenRead($archive)
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { $actualSha = [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-','') }
+    finally { $hasher.Dispose(); $stream.Dispose() }
+    if ($actualSha -ine $expectedSha) { throw 'Checksum mismatch.' }
     if ((Split-Path -Leaf $gameExe) -ine $names[0]) { throw 'Unexpected executable name.' }
     New-Item -ItemType Directory -Path $work | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem

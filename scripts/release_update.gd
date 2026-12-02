@@ -6,6 +6,7 @@ signal download_progress(fraction: float)
 
 const CONFIG := "ironbound_updates.cfg"
 const ASSET := "IRONBOUND-Windows.zip"
+const RELEASE_MANIFEST := "ironbound-release.json"
 const INSTALLER := "res://native/install_update.ps1"
 const MAX_DOWNLOAD := 250_000_000
 var request := HTTPRequest.new()
@@ -72,21 +73,38 @@ func check() -> void:
 		ready_to_play.emit("")
 		return
 	add_child(request)
-	request.timeout = 6.0
+	request.timeout = 4.0
 	request.body_size_limit = 512_000
 	request.request_completed.connect(func(result,code,_headers,body):
-		var asset := release_asset(JSON.parse_string(body.get_string_from_utf8()),repository,
-			str(ProjectSettings.get_setting("application/config/version",""))) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else {}
-		if asset.is_empty():
-			ready_to_play.emit("")
+		if result != HTTPRequest.RESULT_SUCCESS or code in [403,429]:
+			check_manifest.call_deferred(repository)
 			return
-		asset_url = asset.url
-		asset_sha = asset.sha
-		asset_bytes = asset.length
-		offered.emit(asset.version),CONNECT_ONE_SHOT)
+		finish_check(code,body,repository),CONNECT_ONE_SHOT)
 	if request.request("https://api.github.com/repos/%s/releases/latest" % repository,
 			["Accept: application/vnd.github+json","User-Agent: IRONBOUND-Updater"]) != OK:
+		check_manifest.call_deferred(repository)
+
+func check_manifest(repository: String) -> void:
+	if request.request_completed.get_connections().size() > 0:
+		# An immediate failure can leave the first one-shot callback connected.
+		for connection in request.request_completed.get_connections():
+			request.request_completed.disconnect(connection.callable)
+	request.request_completed.connect(func(result,code,_headers,body):
+		finish_check(code if result == HTTPRequest.RESULT_SUCCESS else 0,body,repository),CONNECT_ONE_SHOT)
+	var url := "https://github.com/%s/releases/latest/download/%s" % [repository,RELEASE_MANIFEST]
+	if request.request(url,["User-Agent: IRONBOUND-Updater"]) != OK:
 		ready_to_play.emit("")
+
+func finish_check(code: int, body: PackedByteArray, repository: String) -> void:
+	var asset := release_asset(JSON.parse_string(body.get_string_from_utf8()),repository,
+		str(ProjectSettings.get_setting("application/config/version",""))) if code == 200 else {}
+	if asset.is_empty():
+		ready_to_play.emit("")
+		return
+	asset_url = asset.url
+	asset_sha = asset.sha
+	asset_bytes = asset.length
+	offered.emit(asset.version)
 
 func download() -> void:
 	archive = "user://ironbound-update-%d.zip" % OS.get_process_id()
