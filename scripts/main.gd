@@ -5,17 +5,26 @@ const Combat = preload("res://scripts/combat.gd")
 const Store = preload("res://scripts/save_store.gd")
 const Battle = preload("res://scripts/battle_view.gd")
 const Pages = preload("res://scripts/pages.gd")
+const OfflineSummary = preload("res://scripts/offline_summary.gd")
 const UI = preload("res://scripts/ui_style.gd")
 const TipButton = preload("res://scripts/tip_button.gd")
 const Tray = preload("res://scripts/tray.gd")
 const XpEffect = preload("res://scripts/xp_effect.gd")
+const DiscordPresence = preload("res://scripts/discord_presence.gd")
 const TabSheen = preload("res://shaders/tab_sheen.gdshader")
+const PanelStone = preload("res://shaders/panel_fog.gdshader")
 const WindowsStartup = preload("res://scripts/windows_startup.gd")
-const TAB_NAMES = ["ОТРЯД","ТАЛАНТЫ","СУМКА","КАРТА","ГЕРОИ","НАСЛЕДИЕ"]
+const Friends = preload("res://scripts/friends.gd")
+const AutoProgress = preload("res://scripts/auto_progress.gd")
+const FRIENDS_PAGE := 8
+const TAB_NAMES = ["ОТРЯД","ТАЛАНТЫ","СУМКА","КАРТА","ГЕРОИ","ПИТОМЦЫ","НАСЛЕДИЕ","ДРУЗЬЯ"]
+const TAB_DESTINATIONS := [0,1,2,3,4,9,5,8]
+const PET_TAB_ICON = preload("res://assets/pet_tab.png")
 const TAB_ICONS = ["item1","newtalent0"]
 const TAB_ART := [Rect2(71,108,512,456),Rect2(647,109,532,448),Rect2(32,696,580,481),Rect2(637,678,565,479)]
 const BATTLE_SIZE := Vector2i(620,444)
 const FULL_WIDTH := BATTLE_SIZE.x+8
+const SIDE_RAIL_WIDTH := 78
 const PANEL_TOP := 78
 const DEFAULT_ZOOM := 71
 const MIN_ZOOM := 50
@@ -23,9 +32,16 @@ const MAX_ZOOM := 150
 const WINDOW_PREFS := "user://ironbound_window.cfg"
 const NORMAL_DIFFICULTY_COLOR := Color("#f6d893")
 const HARDCORE_DIFFICULTY_COLOR := Color("#ff876f")
+const HELL_DIFFICULTY_COLOR := Color("#ff532e")
 const BOSS_SKULL = preload("res://assets/boss_skull.svg")
+const AUTO_ROBOT = preload("res://assets/auto_robot.svg")
+const STAGE_ART = preload("res://assets/progress_stage.png")
+const XP_ART = preload("res://assets/progress_level.png")
+const ABYSS_ART = preload("res://assets/progress_abyss.png")
+const ABYSS_COLOR := Color("#d0a0ff")
 var game := Combat.new()
 var store := Store.new()
+var social := Friends.new()
 var pages: Control
 var battle: Control
 var arena: Control
@@ -39,29 +55,48 @@ var seen_ready_counts := Combat.filled(C.ACTIVE.size(),0)
 var skill_cooldown_frames: Array[StyleBox] = []
 var skill_idle_frames: Array[StyleBox] = []
 var textures := {}
+var equipment_art := {}
 var gold: Label
 var gold_icon: TextureRect
 var place: Label
 var enemy: Label
 var stage: Label
+var stage_bonus: Panel
+var stage_bonus_text: Label
+var synergy_badge: Panel
+var synergy_badge_text: Label
 var objective: Label
 var stage_bar: ProgressBar
+var route_wipe_mark: TextureRect
+var profile_popup: ColorRect
+var auto_popup: ColorRect
+var auto_button: Button
+var auto_log: RichTextLabel
+var auto_status: Label
+var auto_progress := AutoProgress.new()
 var stage_bar_target := 0.0
 var stage_bar_route := -1
 var boss_badge: Panel
-var boss_badge_style: StyleBoxFlat
+var stage_effect: Control
+var boss_skull: TextureRect
 var clock: Label
-var level_tag: Label
 var xp: Label
 var notice: Label
 var notice_panel: Panel
 var xp_bar: ProgressBar
 var summon: Button
 var farm: Button
+var farm_icon: TextureRect
+var farm_stop: Label
+var retry_card: Panel
+var retry_caption: Label
+var retry_clock: Label
+var retry_fill: Panel
 var pause: Button
 var collapse: Button
 var settings: Button
 var tabs: Control
+var game_frame: Panel
 var compact := false
 var zoom := DEFAULT_ZOOM
 var frame_size := Vector2i.ZERO
@@ -70,8 +105,13 @@ var paint_time := 0.0
 var save_time := 0.0
 var testing := false
 var tray: Node
+var discord_presence := DiscordPresence.new()
 var pinned := false
 var show_notices := true
+var show_dialogue := true
+const DIALOGUE_SCALE_MIN := 75
+const DIALOGUE_SCALE_MAX := 135
+var dialogue_scale := 100
 var show_tab_alerts := true
 var autostart := false
 var pin_button: Button
@@ -79,21 +119,30 @@ var meter_panel: Panel
 var meter_values: Array[Label] = []
 var meter_fills: Array[Panel] = []
 var meter_dodges: Label
+var hero_meter_rows: Array[Dictionary] = []
+var profile_guide_level := 0
+var profile_guide_wait := 0.0
 const METER_COLORS := [Color("#fa7779"),Color("#7bdd98"),Color("#81b9ff"),Color("#d4a0f4"),Color("#f5b168")]
 const METER_ROWS := [0,4,1,2,3]
 
 func _ready() -> void:
+	var offline_report := {}
 	testing = "--ironbound-test" in OS.get_cmdline_user_args()
+	setup_cursors()
 	if testing:
 		store.path = "user://ironbound_ui_test.json"
 	else:
 		var loaded := store.load_game(game)
+		if not loaded:
+			game.prepare_starter_selection()
 		game.playtest.start(game.Playtest.DEFAULT_PATH)
 		game.record_progress("session_started",{"loaded":loaded,"balance_revision":C.BALANCE_REVISION,
 			"version":ProjectSettings.get_setting("application/config/version")},true)
 		if loaded:
+			game.auto_equip()
 			var elapsed := Time.get_unix_time_from_system()-float(game.s.stamp)/1000.0
-			store.simulate_offline(game,elapsed)
+			offline_report = store.simulate_offline(game,elapsed)
+		game.update_world_event()
 		save_now()
 	theme = UI.skin()
 	if not testing:
@@ -102,31 +151,82 @@ func _ready() -> void:
 			zoom = clampi(int(config.get_value("window","scale",DEFAULT_ZOOM)),MIN_ZOOM,MAX_ZOOM)
 			pinned = config.get_value("window","pinned",false) == true
 			show_notices = config.get_value("window","notices",true) == true
+			show_dialogue = config.get_value("window","hero_dialogue",true) == true
+			dialogue_scale = clampi(int(config.get_value("window","dialogue_scale",100)),DIALOGUE_SCALE_MIN,DIALOGUE_SCALE_MAX)
 			show_tab_alerts = config.get_value("window","tab_alerts",true) == true
+			auto_progress.party_locked = config.get_value("bot","party_locked",false) == true
 		if supports_autostart():
-			autostart = WindowsStartup.enabled()
+			autostart = WindowsStartup.restore(autostart_executable())
+	social.game = game
+	social.store = store
+	if testing:
+		social.path = "user://ironbound_friends_ui_test.json"
+	add_child(social)
 	construct()
+	social.changed.connect(update_social_badge)
+	social.unread_changed.connect(update_social_badge)
 	tray = Tray.new()
 	tray.app = self
 	add_child(tray)
-	switch_page(0)
+	discord_presence.game = game
+	add_child(discord_presence)
+	if game.s.starterPending:
+		begin_starter_selection()
+	else:
+		switch_page(0)
+	if offline_report.get("elapsed",0.0) > Store.OFFLINE_REPORT_SECONDS:
+		show_offline_summary(offline_report)
 	paint()
+
+func setup_cursors() -> void:
+	Input.set_custom_mouse_cursor(icon("cursor_arrow"),Input.CURSOR_ARROW,Vector2(2,2))
+	Input.set_custom_mouse_cursor(icon("cursor_point"),Input.CURSOR_POINTING_HAND,Vector2(14,3))
+	for shape in [Input.CURSOR_DRAG,Input.CURSOR_CAN_DROP,Input.CURSOR_MOVE]:
+		Input.set_custom_mouse_cursor(icon("cursor_drag"),shape,Vector2(16,16))
+	Input.set_custom_mouse_cursor(icon("cursor_blocked"),Input.CURSOR_FORBIDDEN,Vector2(16,16))
+
+func show_offline_summary(report: Dictionary) -> void:
+	var summary := OfflineSummary.new()
+	add_child(summary)
+	summary.show_rewards(self,report)
 
 func icon(file: String) -> Texture2D:
 	if not textures.has(file):
 		var extension := ".jpg" if file == "worldmap" else ".png"
-		if file in C.ASSASSIN_ICONS or file in ["pin_window","meter_icon"]:
+		if file.begins_with("legacy_") or file in C.ASSASSIN_ICONS or ((file.begins_with("succubus_") or file.begins_with("runemage_")) and not file.ends_with("_portrait")) or file in ["pin_window","meter_icon"] or file.begins_with("relic_"):
 			extension = ".svg"
 		textures[file] = load("res://assets/" + file + extension)
 	return textures[file]
 
+func gear_icon(hero: int, slot: int, item: Variant = null) -> Texture2D:
+	if hero != C.KNIGHT and slot < C.WEAPON_SLOTS:
+		if hero >= C.PRIEST and hero <= C.LINA:
+			return equipment_cell("class_equipment_icons",Vector2i((hero-C.PRIEST)*2+slot,0))
+		return icon(C.item_icon(hero,slot))
+	var variant := 0 if item == null else posmod(str(item.get("id","")).hash(),3)
+	return equipment_cell("equipment_icons",Vector2i(slot,variant))
+
+func equipment_cell(file: String, cell: Vector2i) -> Texture2D:
+	var key := Vector3i(cell.x,cell.y,0 if file == "equipment_icons" else 1)
+	if not equipment_art.has(key):
+		var art := AtlasTexture.new()
+		art.atlas = icon(file)
+		art.region = Rect2(Vector2(cell)*72.0,Vector2(72,72))
+		art.filter_clip = true
+		equipment_art[key] = art
+	return equipment_art[key]
+
 func tab_icon(index: int) -> Texture2D:
+	if TAB_DESTINATIONS[index] == 9:
+		return PET_TAB_ICON
+	if TAB_DESTINATIONS[index] == 8:
+		return icon("ui_heroes")
 	if index < TAB_ICONS.size():
 		return icon(TAB_ICONS[index])
 	var atlas := icon("ui_tabs_atlas")
 	var texture := AtlasTexture.new()
 	texture.atlas = atlas
-	texture.region = TAB_ART[index-TAB_ICONS.size()]
+	texture.region = TAB_ART[TAB_DESTINATIONS[index]-TAB_ICONS.size()]
 	texture.filter_clip = true
 	return texture
 
@@ -137,12 +237,9 @@ func construct() -> void:
 	arena.size = Vector2(BATTLE_SIZE)
 	add_child(arena)
 	var outline := UI.plate(arena,Rect2(Vector2.ZERO,Vector2(BATTLE_SIZE)),UI.PANEL,UI.GOLD)
-	outline.add_theme_stylebox_override("panel",UI.box(UI.PANEL,UI.BORDER,3))
-	UI.banner(arena,Rect2(1,1,618,42))
-	var drag_handle := Control.new()
-	drag_handle.mouse_default_cursor_shape = Control.CURSOR_MOVE
-	drag_handle.gui_input.connect(drag_battle)
-	UI.put(arena,drag_handle,Rect2(1,1,618,42))
+	outline.add_theme_stylebox_override("panel",UI.slate_box())
+	UI.banner(arena,Rect2(1,1,618,42),true)
+	add_window_drag_handle(arena,Rect2(1,1,618,42))
 	var title := UI.heading(arena,"✦ IRONBOUND",Rect2(10,1,172,42),21,HORIZONTAL_ALIGNMENT_LEFT)
 	var title_width := title.get_theme_font("font").get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
 	var version := UI.label(arena,"v"+str(ProjectSettings.get_setting("application/config/version")),
@@ -150,19 +247,21 @@ func construct() -> void:
 	version.name = "GameVersion"
 	gold_icon = UI.picture(arena,icon("coin"),Rect2(190,7,28,28))
 	gold = UI.strong(UI.label(arena,"",Rect2(259,1,66,42),17,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
-	pause = UI.button(arena,"Пауза",Rect2(332,6,63,29),toggle_pause,15)
-	collapse = UI.button(arena,"Меню",Rect2(399,6,62,29),toggle_compact,15)
-	settings = UI.button(arena,"Настройки",Rect2(465,6,87,29),func(): switch_page(7),14)
+	pause = UI.button(arena,"Пауза",Rect2(332,8,63,29),toggle_pause,15)
+	collapse = UI.button(arena,"Меню",Rect2(399,8,62,29),toggle_compact,15)
+	settings = UI.button(arena,"Настройки",Rect2(465,8,87,29),func(): switch_page(7),14)
 	settings.name = "Settings"
-	var minimize := UI.button(arena,"−",Rect2(556,6,27,29),func(): tray.minimize(),18)
+	var minimize := UI.button(arena,"−",Rect2(556,8,27,29),func(): tray.minimize(),18)
 	minimize.name = "MinimizeGame"
 	minimize.tooltip_text = "Свернуть в трей"
-	var close := UI.button(arena,"×",Rect2(587,6,27,29),close_game,18)
+	var close := UI.button(arena,"×",Rect2(587,8,27,29),close_game,18)
 	close.name = "CloseGame"
 	close.tooltip_text = "Свернуть в трей. Для выхода используй меню значка."
 	UI.plate(arena,Rect2(1,43,618,233),UI.INK,UI.GOLD)
 	battle = Battle.new()
 	battle.game = game
+	battle.show_dialogue = show_dialogue
+	battle.dialogue_scale = dialogue_scale/100.0
 	UI.put(arena,battle,Rect2(2,44,616,231))
 	place = UI.strong(UI.label(arena,"",Rect2(10,47,298,24),15,UI.TEXT))
 	enemy = UI.strong(UI.label(arena,"",Rect2(311,47,298,24),15,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
@@ -170,6 +269,14 @@ func construct() -> void:
 		label.add_theme_color_override("font_shadow_color",Color("#160d16"))
 		label.add_theme_constant_override("shadow_offset_x",1)
 		label.add_theme_constant_override("shadow_offset_y",2)
+	auto_button = UI.button(arena,"",Rect2(10,74,27,26),open_auto_progress)
+	auto_button.name = "AutoProgress"
+	auto_button.toggle_mode = true
+	auto_button.add_theme_stylebox_override("normal",UI.box(Color("#112d4577"),Color("#4787a699")))
+	auto_button.add_theme_stylebox_override("hover",UI.box(Color("#204264"),Color("#9ad9ef"),2))
+	auto_button.add_theme_stylebox_override("pressed",UI.box(Color("#285d79"),Color("#99e9ff"),2))
+	UI.picture(auto_button,AUTO_ROBOT,Rect2(4,3,19,19))
+	refresh_auto_button()
 	pin_button = UI.button(arena,"",Rect2(548,74,27,26),toggle_pin)
 	pin_button.name = "PinWindow"
 	pin_button.toggle_mode = true
@@ -187,9 +294,26 @@ func construct() -> void:
 	notice = UI.strong(UI.label(notice_panel,"",Rect2(5,0,560,26),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	notice_panel.hide()
 	UI.plate(arena,Rect2(1,276,618,167),UI.PANEL,UI.BORDER)
+	UI.shade(arena,Rect2(3,278,614,163),PanelStone)
 	stage = UI.strong(UI.label(arena,"",Rect2(9,323,233,24),18,UI.TEXT))
 	build_stage_progress()
-	objective = UI.label(arena,"",Rect2(232,323,245,24),16,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+	stage_bonus = UI.plate(arena,Rect2(151,324,169,22),Color("#482817"),Color("#bd8044"),1)
+	stage_bonus.mouse_filter = Control.MOUSE_FILTER_PASS
+	UI.picture(stage_bonus,icon("coin"),Rect2(8,3,16,16))
+	stage_bonus_text = UI.strong(UI.label(stage_bonus,"",Rect2(27,0,133,22),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	synergy_badge = UI.plate(arena,Rect2(326,320,196,28),Color("#3a2419"),Color("#d9823c"),1)
+	synergy_badge.name = "PartySynergy"
+	synergy_badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	synergy_badge.add_theme_stylebox_override("panel",UI.ornate_box(Color("#3a2419"),Color("#d9823c")))
+	UI.strong(UI.label(synergy_badge,"✦",Rect2(3,1,25,25),18,Color("#ffb56a"),HORIZONTAL_ALIGNMENT_CENTER))
+	synergy_badge_text = UI.strong(UI.label(synergy_badge,"",Rect2(30,1,162,26),10,Color("#ffd39a"),HORIZONTAL_ALIGNMENT_CENTER))
+	synergy_badge_text.name = "PartySynergyEffect"
+	synergy_badge_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	synergy_badge_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	synergy_badge_text.clip_text = false
+	synergy_badge_text.add_theme_constant_override("line_spacing",0)
+	synergy_badge.hide()
+	objective = UI.label(arena,"",Rect2(355,323,167,24),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 	clock = UI.label(arena,"",Rect2(525,323,86,24),14,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT)
 	clock.tooltip_text = "Активное игровое время"
 	for index in range(C.ACTIVE.size()):
@@ -202,58 +326,83 @@ func construct() -> void:
 		var dim := color.lerp(UI.INK,.36)
 		button.add_theme_stylebox_override("normal",UI.gradient_box(Color("#35202e"),UI.INK,color,3))
 		button.add_theme_stylebox_override("hover",UI.gradient_box(color.darkened(.62),UI.INK,color.lightened(.20),3))
-		button.add_theme_stylebox_override("pressed",UI.box(color.darkened(.60),color.lightened(.25),3))
+		button.add_theme_stylebox_override("pressed",UI.stone_box(color.darkened(.60),color.lightened(.25),3))
 		button.add_theme_color_override("font_disabled_color",color.lightened(.36))
 		skill_cooldown_frames.append(UI.gradient_box(color.darkened(.73),UI.INK,color,3))
-		skill_idle_frames.append(UI.box(Color("#241720"),dim,3))
+		skill_idle_frames.append(UI.stone_box(Color("#241720"),dim,3))
 		var flare := UI.plate(button,Rect2(1,1,60,34),Color(color,.20),Color(color.lightened(.55),.78))
 		flare.name = "ReadyFlare"
 		flare.modulate.a = 0
 		skill_flares.append(flare)
 		flare_tweens.append(null)
-		button.tip = "[b]%s[/b]\n%s\n%s" % [item[0],UI.colored(C.SHORT[hero]+" · "+C.HERO_CLASSES[hero],color),UI.description(item[1],C.COLORS[item[3]])]
+		button.tip = "[b]%s[/b]\n%s\n%s" % [item[0],UI.colored(C.SHORT[hero]+" · "+C.HERO_CLASSES[hero],color),UI.description(C.skill_description(index),C.COLORS[item[3]])]
 		button.tooltip_text = item[0]
 		spells.append(button)
-	farm = UI.button(arena,"ЗАЦИКЛИТЬ",Rect2(482,398,129,39),toggle_farm,17)
+	farm = UI.button(arena,"",Rect2(568,396,43,43),toggle_farm)
+	farm.name = "RepeatRoute"
 	farm.tooltip_text = "Остаться в области и фармить без автоматического вызова босса."
 	farm.toggle_mode = true
-	farm.add_theme_stylebox_override("normal",UI.gradient_box(Color("#52505a"),Color("#2c2b32"),Color("#777681"),2))
-	farm.add_theme_stylebox_override("pressed",UI.gradient_box(Color("#347fac"),Color("#174c79"),Color("#81d1ff"),2))
+	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		var active_state: bool = state in ["pressed","hover_pressed"]
+		var skin := UI.box(Color("#3a1c29") if active_state else Color("#211723"),
+			Color("#f2c578") if active_state or state == "hover" else UI.BORDER,2)
+		skin.set_corner_radius_all(23)
+		if state == "focus":
+			skin.bg_color = Color.TRANSPARENT
+		farm.add_theme_stylebox_override(state,skin)
+	farm_icon = UI.picture(farm,load("res://assets/farm_loop.svg"),Rect2(6,6,31,31))
+	farm_icon.pivot_offset = Vector2(15.5,15.5)
+	farm_stop = UI.strong(UI.label(farm,"■",Rect2(0,0,43,43),16,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	retry_card = UI.plate(arena,Rect2(391,397,170,41),UI.INK,UI.GOLD,2)
+	retry_card.name = "RecoveryRetry"
+	retry_card.add_theme_stylebox_override("panel",UI.gradient_box(Color("#432334"),UI.INK,Color("#ce9e5e"),2))
+	retry_card.tooltip_text = "Отряд фармит предыдущий этап. Когда время истечёт, он закончит текущий бой и повторит попытку. Выключение зацикливания отменяет повтор."
+	retry_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	retry_caption = UI.strong(UI.label(retry_card,"",Rect2(0,1,170,17),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	retry_clock = UI.strong(UI.label(retry_card,"",Rect2(0,16,170,21),17,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+	UI.plate(retry_card,Rect2(6,36,158,3),Color("#482c32"),Color.TRANSPARENT,0)
+	retry_fill = UI.plate(retry_card,Rect2(6,36,158,3),Color("#d5a35b"),Color.TRANSPARENT,0)
+	retry_card.hide()
 	summon = UI.button(arena,"Босс автоматически",Rect2(9,398,211,39),summon_boss,16,icon("seal"))
 	summon.tooltip_text = "Печать открывает бой с Пустым королём на десятом этапе."
-	xp_bar = make_bar(Rect2(65,369,546,23),Color("#79a6c5"),Color("#36566c"))
-	xp_bar.name = "LevelProgress"
+	xp_bar = make_bar(Rect2(9,369,602,23),Color("#79a6c5"),Color("#36566c"))
+	xp_bar.name = "ProfileProgress"
 	xp_bar.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
 	var xp_effect := XpEffect.new()
 	xp_effect.name = "XpGlow"
 	xp_effect.target = xp_bar
-	UI.put(arena,xp_effect,Rect2(65,369,546,23))
-	level_tag = UI.strong(UI.label(arena,"",Rect2(9,369,55,23),15,UI.TEXT))
-	xp = UI.strong(UI.label(arena,"",Rect2(65,369,546,23),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+	xp_effect.art = XP_ART
+	UI.put(arena,xp_effect,xp_bar.get_rect())
+	xp = UI.strong(UI.label(arena,"",xp_bar.get_rect(),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+	xp.position.y -= 1
 	xp.add_theme_color_override("font_shadow_color",Color("#120d14"))
 	xp.add_theme_constant_override("shadow_offset_y",1)
 	tabs = Control.new()
 	UI.put(self,tabs,Rect2(4,4,620,72))
 	var tab_frame := UI.plate(tabs,Rect2(0,0,620,72),UI.INK,UI.GOLD)
-	tab_frame.add_theme_stylebox_override("panel",UI.box(UI.INK,UI.BORDER,3))
-	for index in range(6):
-		var button := UI.button(tabs,"",Rect2(5+index*102,5,98,62),func(): switch_page(index))
-		button.name = "Tab%d" % index
+	tab_frame.add_theme_stylebox_override("panel",UI.slate_box())
+	var tab_width := 580.0/TAB_NAMES.size()
+	for index in range(TAB_NAMES.size()):
+		var destination: int = TAB_DESTINATIONS[index]
+		var button := UI.button(tabs,"",Rect2(22+index*tab_width,14,tab_width-4,51),func(): switch_page(destination))
+		button.name = "TabPets" if destination == 9 else "Tab%d" % (6 if destination == FRIENDS_PAGE else destination)
 		button.toggle_mode = true
 		button.tooltip_text = TAB_NAMES[index]
-		var sheen := UI.shade(button,Rect2(2,2,94,58),TabSheen)
+		var sheen := UI.shade(button,Rect2(2,2,tab_width-8,47),TabSheen)
 		sheen.visible = false
 		tab_sheens.append(sheen)
-		UI.picture(button,tab_icon(index),Rect2(29,3,40,36))
-		UI.strong(UI.label(button,TAB_NAMES[index],Rect2(3,39,92,18),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+		UI.picture(button,tab_icon(index),Rect2((tab_width-35)/2,3,31,28))
+		UI.strong(UI.label(button,TAB_NAMES[index],Rect2(2,29,tab_width-8,18),11,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
 		tab_buttons.append(button)
-		var badge := UI.plate(button,Rect2(69,3,25,18),Color("#862837"),Color("#ffb37d"),1)
+		var badge := UI.plate(button,Rect2(tab_width-32,3,25,18),Color("#862837"),Color("#ffb37d"),1)
 		badge.name = "TabAlert"
 		tab_alerts.append(UI.strong(UI.label(badge,"",Rect2(0,0,25,18),12,Color("#fff0d6"),HORIZONTAL_ALIGNMENT_CENTER)))
 	pages = Pages.new()
 	pages.app = self
 	pages.game = game
 	UI.put(self,pages,Rect2(4,PANEL_TOP,620,255))
+	game_frame = UI.window_frame(self)
+	game_frame.z_index = 101
 	var window := get_window()
 	window.borderless = true
 	window.unresizable = true
@@ -262,39 +411,110 @@ func construct() -> void:
 	window.always_on_top = pinned
 	window.close_requested.connect(close_game)
 
+var meter_team_rows: Array[Dictionary] = []
+
 func build_meter() -> void:
-	meter_panel = UI.plate(arena,Rect2(289,104,319,151),Color("#21111bef"),Color("#a8525e"))
+	meter_panel = UI.plate(arena,Rect2(289,102,319,173),Color("#21111bef"),Color("#a8525e"))
 	meter_panel.name = "MeterPanel"
-	UI.heading(meter_panel,"СВОДКА БОЯ · 60 СЕКУНД",Rect2(9,4,300,24),14)
-	var labels := ["Урон / сек.","Лечение / сек.","Поглощение / сек.","Уклонение / сек.","Входящий урон / сек."]
-	meter_fills.resize(labels.size())
-	meter_values.resize(labels.size())
-	for row in range(METER_ROWS.size()):
-		var metric: int = METER_ROWS[row]
-		var y := 28+23*row
-		var caption := UI.label(meter_panel,labels[metric],Rect2(10,y,150,22),13,METER_COLORS[metric])
+	meter_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	meter_panel.tooltip_text = "Урон и эффективное лечение каждого героя за 60 секунд. Остальные показатели общие для отряда."
+	meter_panel.add_theme_stylebox_override("panel",UI.ornate_box(Color("#2a1720f8"),UI.GOLD))
+	UI.heading(meter_panel,"СВОДКА БОЯ · 60 СЕКУНД",Rect2(9,1,300,21),14)
+	meter_fills.resize(5)
+	meter_values.resize(5)
+	var row := 0
+	for metric: int in [game.Meter.DAMAGE,game.Meter.HEALING]:
+		for slot in range(C.PARTY_LIMIT):
+			var y := 23+row*16
+			var label := UI.label(meter_panel,"",Rect2(10,y,148,16),12,METER_COLORS[metric])
+			var track := UI.plate(meter_panel,Rect2(161,y+5,83,6),Color("#392735"),Color.TRANSPARENT,0)
+			var fill := UI.plate(meter_panel,Rect2(161,y+5,0,6),METER_COLORS[metric],Color.TRANSPARENT,0)
+			var value := UI.strong(UI.label(meter_panel,"0,0",Rect2(248,y,61,16),12,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
+			hero_meter_rows.append({"metric":metric,"slot":slot,"label":label,"track":track,"fill":fill,"value":value})
+			row += 1
+	# Keep the original aggregate meter data available to other UI/test code.
+		meter_fills[metric] = UI.plate(meter_panel,Rect2(161,0,0,6),METER_COLORS[metric],Color.TRANSPARENT,0)
+		meter_values[metric] = UI.label(meter_panel,"",Rect2(248,0,61,16),12)
+		meter_fills[metric].hide()
+		meter_values[metric].hide()
+	for metric: int in [game.Meter.TAKEN,game.Meter.ABSORBED,game.Meter.DODGED]:
+		var y := 23+row*16
+		var title: String = {game.Meter.TAKEN:"Входящий урон / сек.",game.Meter.ABSORBED:"Поглощение / сек.",game.Meter.DODGED:"Уклонения"}[metric]
+		var caption := UI.label(meter_panel,title,Rect2(10,y,150,16),12,METER_COLORS[metric])
 		if metric == game.Meter.DODGED:
 			meter_dodges = caption
-		UI.plate(meter_panel,Rect2(161,y+7,83,8),Color("#392735"),Color.TRANSPARENT,0)
-		meter_fills[metric] = UI.plate(meter_panel,Rect2(161,y+7,0,8),METER_COLORS[metric],Color.TRANSPARENT,0)
-		meter_values[metric] = UI.strong(UI.label(meter_panel,"0,0",Rect2(248,y,61,22),14,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
+		var track := UI.plate(meter_panel,Rect2(161,y+5,83,6),Color("#392735"),Color.TRANSPARENT,0)
+		meter_fills[metric] = UI.plate(meter_panel,Rect2(161,y+5,0,6),METER_COLORS[metric],Color.TRANSPARENT,0)
+		meter_values[metric] = UI.strong(UI.label(meter_panel,"0,0",Rect2(248,y,61,16),12,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
+		meter_team_rows.append({"label":caption,"track":track,"fill":meter_fills[metric],"value":meter_values[metric]})
+		row += 1
 	meter_panel.hide()
 
 func toggle_meter() -> void:
 	meter_panel.visible = not meter_panel.visible
 	update_meter()
 
+func meter_number(value: float) -> String:
+	return (("%.2f" if value > 0.0 and value < 1.0 else "%.1f") % value).replace(".",",")
+
 func update_meter() -> void:
 	if not is_instance_valid(meter_panel) or not meter_panel.visible:
 		return
 	var values := game.meter.rates(game.meter_time)
-	var largest := 1.0
-	for value in values:
-		largest = maxf(largest,value*1.35)
+	var support_peak := 0.0
+	for metric: int in [game.Meter.TAKEN,game.Meter.HEALING,game.Meter.ABSORBED,game.Meter.DODGED]:
+		support_peak = maxf(support_peak,values[metric])
+	var outgoing_scale := meter_scale(values[game.Meter.DAMAGE])
+	var support_scale := meter_scale(support_peak)
 	meter_dodges.text = "Уклонения · %d" % game.meter.dodge_count(game.meter_time)
-	for row in range(values.size()):
-		meter_values[row].text = ("%.1f" % values[row]).replace(".",",")
-		meter_fills[row].size.x = 83*values[row]/largest
+	for metric in range(values.size()):
+		var value: float = values[metric]
+		var scale := outgoing_scale if metric == game.Meter.DAMAGE else support_scale
+		var share := clampf(value/scale,0.0,1.0)
+		if metric != game.Meter.DAMAGE:
+			share = sqrt(share)
+		meter_values[metric].text = meter_number(value)
+		meter_fills[metric].size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
+	var row := 0
+	for line: Dictionary in hero_meter_rows:
+		var hero: int = game.s.partySlots[line.slot]
+		var metric: int = line.metric
+		var shown := metric != game.Meter.HEALING or (game.active(hero) and hero in [C.PRIEST,C.RUNEMAGE,C.LINA])
+		for key in ["label","track","fill","value"]:
+			line[key].visible = shown
+		if not shown:
+			continue
+		var y := 23+row*16
+		line.label.position.y = y
+		line.track.position.y = y+5
+		line.fill.position.y = y+5
+		line.value.position.y = y
+		row += 1
+		var value := game.meter.hero_rate(game.meter_time,hero,metric) if game.available(hero) else 0.0
+		var scale := outgoing_scale if metric == game.Meter.DAMAGE else support_scale
+		var share := clampf(value/scale,0.0,1.0)
+		if metric == game.Meter.HEALING:
+			share = sqrt(share)
+		line.label.text = ("%s · %s" % ["Урон" if metric == game.Meter.DAMAGE else "Хил",C.SHORT[hero] if game.available(hero) else "—"])
+		line.value.text = meter_number(value)
+		line.fill.size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
+
+	for line: Dictionary in meter_team_rows:
+		var y := 23+row*16
+		line.label.position.y = y
+		line.track.position.y = y+5
+		line.fill.position.y = y+5
+		line.value.position.y = y
+		row += 1
+	meter_panel.size.y = 29+row*16
+
+static func meter_scale(value: float) -> float:
+	var target := maxf(.1,value*1.30)
+	var unit := pow(10.0,floorf(log(target)/log(10.0)))
+	for step: float in [1.0,2.0,3.0,5.0,7.0,10.0]:
+		if target <= unit*step:
+			return unit*step
+	return unit*10.0
 
 func toggle_pin() -> void:
 	pinned = not pinned
@@ -312,43 +532,107 @@ func make_bar(area: Rect2, top: Color, bottom: Color) -> ProgressBar:
 	meter.max_value = 1.0
 	meter.show_percentage = false
 	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	meter.add_theme_stylebox_override("background",UI.box(Color("#110d15"),Color("#9c8050")))
+	meter.add_theme_stylebox_override("background",UI.stone_box(Color("#110d15"),Color("#9c8050")))
 	meter.add_theme_stylebox_override("fill",UI.gradient_box(top,bottom,Color("#d5b16a"),1))
 	UI.put(arena,meter,area)
 	return meter
 
 func build_stage_progress() -> void:
-	var track := Rect2(9,349,569,13)
+	var track := Rect2(9,349,602,13)
 	stage_bar = make_bar(track,Color("#f4d28a"),Color("#956328"))
 	stage_bar.name = "StageProgress"
 	stage_bar.step = 0.0
 	stage_bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	stage_bar.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
+	stage_effect = XpEffect.new()
+	stage_effect.target = stage_bar
+	stage_effect.art = STAGE_ART
+	UI.put(stage_bar,stage_effect,Rect2(Vector2.ZERO,track.size))
+	route_wipe_mark = UI.picture(stage_bar,icon("route_wipe"),Rect2(0,-5,22,22))
+	route_wipe_mark.name = "LastRouteWipe"
+	route_wipe_mark.mouse_filter = Control.MOUSE_FILTER_PASS
+	route_wipe_mark.z_index = 4
+	route_wipe_mark.hide()
 	for mark in range(1,Combat.ROUTE_SECTIONS):
 		var line := ColorRect.new()
 		line.color = Color("#24131cae")
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var x := roundf(track.size.x*mark/float(Combat.ROUTE_SECTIONS))
 		UI.put(stage_bar,line,Rect2(x-1,2,2,track.size.y-4))
-	boss_badge = UI.plate(arena,Rect2(track.end.x,343,33,24),UI.INK,UI.BORDER)
+	boss_badge = UI.plate(arena,Rect2(track.end.x-24,343,24,24),Color.TRANSPARENT,Color.TRANSPARENT,0)
 	boss_badge.name = "StageBoss"
+	boss_badge.z_index = 1
 	boss_badge.mouse_filter = Control.MOUSE_FILTER_PASS
-	boss_badge_style = boss_badge.get_theme_stylebox("panel")
-	var skull := UI.picture(boss_badge,BOSS_SKULL,Rect2(2,2,29,20))
-	skull.name = "BossSkull"
+	boss_skull = UI.picture(boss_badge,BOSS_SKULL,Rect2(0,0,24,24))
+	boss_skull.name = "BossSkull"
+
+func synergy_effect_caption(active_synergies: Array) -> String:
+	var effects: Array[String] = []
+	for synergy: Dictionary in active_synergies:
+		match str(synergy.id):
+			"steel_line": effects.append("+6% здоровья · +8% брони")
+			"melee_duet": effects.append("+8% урона ближнего боя")
+			"ranged_volley": effects.append("+8% скорости атак дальников")
+			"field_medic": effects.append("+12% эффективности лечения")
+			"arcane_resonance": effects.append("+8% магического урона")
+	return " · ".join(effects)
 
 func paint_stage_progress(data: Dictionary) -> void:
+	route_wipe_mark.hide()
+	stage_bonus.hide()
+	var active_synergies: Array = game.active_synergies()
+	synergy_badge.visible = not active_synergies.is_empty()
+	synergy_badge_text.text = synergy_effect_caption(active_synergies)
+	synergy_badge_text.add_theme_font_size_override("font_size",9 if active_synergies.size() > 1 else 11)
+	if not active_synergies.is_empty():
+		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()
+	stage_effect.art = ABYSS_ART if data.abyss else STAGE_ART
+	if data.abyss:
+		stage.text = "Бездна · Босс %d" % (data.abyssWave+1)
+		stage.add_theme_color_override("font_color",ABYSS_COLOR)
+		if stage_bar_route != 100+int(data.abyssWave):
+			stage_bar_route = 100+int(data.abyssWave)
+			stage_bar.value = 0.0
+		stage_bar_target = 1.0-clampf(data.enemy.hp/data.enemy.max,0,1) if data.enemy != null else 0.0
+		stage_bar.tooltip_text = "Сколько здоровья снято с текущего босса"
+		boss_badge.tooltip_text = C.BOSSES[int(data.abyssWave)%C.BOSSES.size()]
+		boss_skull.self_modulate.a = .95 if data.abyssActive else .60
+		return
 	var zone: int = data.stage
-	var color := HARDCORE_DIFFICULTY_COLOR if data.hardcore else NORMAL_DIFFICULTY_COLOR
-	stage.text = "%s · %d" % ["Хардкор" if data.hardcore else "Обычный",zone+1]
+	var color := HELL_DIFFICULTY_COLOR if data.hell else (HARDCORE_DIFFICULTY_COLOR if data.hardcore else NORMAL_DIFFICULTY_COLOR)
+	stage.text = "%s · %d" % ["Ад" if data.hell else ("Хардкор" if data.hardcore else "Обычный"),zone+1]
 	stage.add_theme_color_override("font_color",color)
+	var route := zone + C.ZONES.size()*(2 if data.hell else (1 if data.hardcore else 0))
+	var marks: Array = data.wipeMarksHell if data.hell else (data.wipeMarksHardcore if data.hardcore else data.wipeMarksNormal)
+	if zone == 9:
+		var fighting: bool = data.enemy != null and data.enemy.b
+		var target := 1.0-clampf(data.enemy.hp/data.enemy.max,0,1) if fighting else (1.0 if data.done else 0.0)
+		if route != stage_bar_route or target < stage_bar_target:
+			stage_bar.value = target
+		stage_bar_route = route
+		stage_bar_target = target
+		stage_bar.tooltip_text = "Сколько здоровья снято с Пустого короля"
+		var status := "Нужна печать призыва"
+		if fighting:
+			status = "В бою"
+		elif data.attempt or game.can_summon():
+			status = "Готов к бою"
+		elif data.done:
+			status = "Побеждён"
+		boss_badge.tooltip_text = "%s · %s" % [C.BOSSES[zone],status]
+		boss_skull.self_modulate.a = 1.0 if fighting or data.attempt or game.can_summon() else .77
+		if marks[zone] >= 0:
+			route_wipe_mark.position.x = stage_bar.size.x-22.0
+			route_wipe_mark.tooltip_text = "Прошлое поражение на Пустом короле"
+			route_wipe_mark.show()
+		return
 	var goal := Combat.route_goal(zone,data.hardcore)
 	var kills := maxi(0,data.kills)
 	var cleared: bool = data.cleared[zone]
 	var repeats: bool = cleared or (data.farmLock and zone < 9)
 	# Keep a completed route visible until the next kill starts the next pass.
-	var killed := 1+posmod(kills-1,goal) if repeats and kills > 0 else mini(kills,goal)
+	var killed := Combat.route_position(kills,goal,repeats)
 	var fighting: bool = data.enemy != null and data.enemy.b
-	var route := zone + (C.ZONES.size() if data.hardcore else 0)
 	var progress := 1.0 if fighting or data.done else float(killed)/goal
 	if route != stage_bar_route:
 		stage_bar.value = progress
@@ -357,21 +641,29 @@ func paint_stage_progress(data: Dictionary) -> void:
 		stage_bar.value = 0.0
 	stage_bar_target = progress
 	stage_bar.tooltip_text = "Маршрут локации · %d из %d мобов" % [killed,goal]
+	var bonus := Combat.route_gold_percent(goal if fighting else killed,goal)
+	if bonus > 0:
+		var route_percent := 100 if fighting else floori(float(killed)*100.0/goal)
+		stage_bonus_text.text = "%d%% · +%d%% золота" % [route_percent,bonus]
+		stage_bonus.tooltip_text = "Каждые 20% маршрута дают +5% к золоту за бой. Максимум +20% на текущем круге."
+		stage_bar.tooltip_text += "\nНаграда за прогресс · +%d%% золота" % bonus
+		stage_bonus.show()
+	var wipe: float = marks[zone]
+	if wipe >= 0:
+		route_wipe_mark.position.x = clampf(wipe*stage_bar.size.x-11.0,0.0,stage_bar.size.x-22.0)
+		route_wipe_mark.tooltip_text = "Прошлое поражение · %d%% маршрута" % roundi(wipe*100)
+		route_wipe_mark.show()
 	var ready: bool = game.can_summon() or data.attempt or (zone < 9 and not repeats and kills >= goal)
-	var status := "Нужна печать призыва" if zone == 9 and kills >= goal else "Зачистите локацию"
-	var badge_color := UI.BORDER
+	var status := "Зачистите локацию"
 	if fighting:
 		status = "В бою"
-		badge_color = HARDCORE_DIFFICULTY_COLOR
 	elif ready:
 		status = "Призван" if data.attempt else "Доступен"
-		badge_color = color
 	elif cleared:
 		status = "Побеждён"
-		badge_color = Color("#89bd83")
 	elif kills >= goal and zone < 9:
 		status = "Доступен после отключения зацикливания"
-	boss_badge_style.border_color = badge_color
+	boss_skull.self_modulate.a = 1.0 if fighting or ready else .77
 	boss_badge.tooltip_text = "%s · %s" % [C.BOSSES[zone],status]
 
 func update_stage_bar(delta: float) -> void:
@@ -391,16 +683,36 @@ func tip_button(value: String, area: Rect2, action: Callable, parent: Control, i
 	return button
 
 func switch_page(index: int) -> void:
+	if not can_open_page(index):
+		return
 	if compact:
 		compact = false
 		pages.show()
 		tabs.show()
 	for i in range(tab_buttons.size()):
-		tab_buttons[i].set_pressed_no_signal(i == index)
-		tab_sheens[i].visible = i == index
+		var active_tab: bool = TAB_DESTINATIONS[i] == index
+		tab_buttons[i].set_pressed_no_signal(active_tab)
+		tab_sheens[i].visible = active_tab
 	pages.move_to(index)
 
+func can_open_page(index: int) -> bool:
+	if game.s.starterPending:
+		return index == 4
+	return game.profile_access_level() >= int(game.TAB_UNLOCKS.get(index,1))
+
+func begin_starter_selection() -> void:
+	if is_instance_valid(profile_popup):
+		profile_popup.queue_free()
+		profile_popup = null
+	pages.roster_offset = 0
+	switch_page(4)
+	pages.show_starter_guide()
+
 func toggle_compact() -> void:
+	if game.s.starterPending:
+		return
+	if not compact:
+		pages.ack_bag_view()
 	compact = not compact
 	pages.visible = not compact
 	tabs.visible = not compact
@@ -408,13 +720,16 @@ func toggle_compact() -> void:
 
 func reflow() -> void:
 	var top := 4 if compact else PANEL_TOP+int(pages.layout_height())+2
-	var width := FULL_WIDTH
-	arena.position = Vector2((width-BATTLE_SIZE.x)*.5,top)
+	var width := FULL_WIDTH+(SIDE_RAIL_WIDTH if not compact and pages.page in [2,FRIENDS_PAGE] else 0)
+	arena.position = Vector2(4,top)
+	game_frame.position = Vector2(4,4)
+	game_frame.size = Vector2(BATTLE_SIZE.x,top+BATTLE_SIZE.y-4)
 	var next := Vector2i(width,top+BATTLE_SIZE.y+4)
 	if next != frame_size:
 		var first_layout := frame_size == Vector2i.ZERO
+		var rail_changed := not first_layout and frame_size.x != next.x
 		frame_size = next
-		resize_game_window(first_layout)
+		resize_game_window(first_layout,rail_changed)
 
 func zoom_by(delta: int) -> void:
 	set_zoom(zoom+delta)
@@ -430,16 +745,37 @@ func save_window_preferences() -> void:
 		config.set_value("window","scale",zoom)
 		config.set_value("window","pinned",pinned)
 		config.set_value("window","notices",show_notices)
+		config.set_value("window","hero_dialogue",show_dialogue)
+		config.set_value("window","dialogue_scale",dialogue_scale)
 		config.set_value("window","tab_alerts",show_tab_alerts)
+		config.set_value("bot","party_locked",auto_progress.party_locked)
 		config.save(WINDOW_PREFS)
 
 func supports_autostart() -> bool:
-	return OS.get_name() == "Windows" and not OS.has_feature("editor") and not testing
+	return OS.get_name() == "Windows" and not testing and FileAccess.file_exists(autostart_executable())
+
+func autostart_executable() -> String:
+	if OS.has_feature("editor"):
+		return ProjectSettings.globalize_path("res://Сборка/IRONBOUND.exe")
+	return OS.get_executable_path()
+
+func set_hero_dialogue(enabled: bool) -> void:
+	show_dialogue = enabled
+	battle.show_dialogue = enabled
+	if not enabled:
+		game.dialogue.line.clear()
+		game.dialogue.reply.clear()
+	save_window_preferences()
+
+func set_dialogue_scale(percent: int) -> void:
+	dialogue_scale = clampi(percent,DIALOGUE_SCALE_MIN,DIALOGUE_SCALE_MAX)
+	battle.dialogue_scale = dialogue_scale/100.0
+	save_window_preferences()
 
 func set_autostart(enabled: bool) -> bool:
 	if not supports_autostart():
 		return false
-	if not WindowsStartup.update(enabled,OS.get_executable_path()):
+	if not WindowsStartup.update(enabled,autostart_executable()):
 		return false
 	autostart = enabled
 	return true
@@ -453,7 +789,7 @@ func applied_zoom() -> float:
 	var screen := screen_area().size-Vector2i(8,8)
 	return minf(zoom/100.0,minf(float(screen.x)/frame_size.x,float(screen.y)/frame_size.y))
 
-func resize_game_window(center := false) -> void:
+func resize_game_window(center := false, keep_left := false) -> void:
 	var window := get_window()
 	window.content_scale_size = frame_size
 	if DisplayServer.get_name() == "headless":
@@ -461,16 +797,120 @@ func resize_game_window(center := false) -> void:
 	var area := screen_area()
 	var previous_size := window.size
 	var proposed := Vector2i(Vector2(frame_size)*applied_zoom())
-	var anchor := window.position + Vector2i(roundi((previous_size.x-proposed.x)*.5),previous_size.y-proposed.y)
+	var anchor := window.position + Vector2i(0 if keep_left else roundi((previous_size.x-proposed.x)*.5),previous_size.y-proposed.y)
 	if center:
 		anchor = area.position+((area.size-proposed)/2)
 	window.size = proposed
 	window.position = anchor.clamp(area.position,area.end-proposed)
 
-func drag_battle(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		get_window().start_drag()
-		arena.get_viewport().set_input_as_handled()
+func add_window_drag_handle(parent: Control, area: Rect2) -> void:
+	var handle := Control.new()
+	handle.name = "WindowDragHandle"
+	handle.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	handle.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			get_window().start_drag()
+			handle.accept_event())
+	UI.put(parent,handle,area)
+
+func open_auto_progress() -> void:
+	if game.s.starterPending:
+		return
+	refresh_auto_button()
+	if is_instance_valid(auto_popup):
+		return
+	auto_popup = ColorRect.new()
+	auto_popup.name = "AutoProgressDialog"
+	auto_popup.color = Color("#0e0912de")
+	auto_popup.z_index = 181
+	UI.put(self,auto_popup,Rect2(Vector2.ZERO,Vector2(frame_size)))
+	var width := 538
+	var height := 375
+	var card := UI.plate(auto_popup,Rect2((Vector2(frame_size)-Vector2(width,height))*.5,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
+	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
+	UI.trim(card,Rect2(0,0,width,height),38)
+	UI.banner(card,Rect2(15,14,width-30,55))
+	UI.picture(card,AUTO_ROBOT,Rect2(41,25,32,32))
+	UI.heading(card,"АВТО-ПРОГРЕСС",Rect2(18,14,width-36,55),25)
+	var modes := OptionButton.new()
+	modes.name = "AutoProgressMode"
+	modes.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	modes.add_theme_font_size_override("font_size",17)
+	for mode_name: String in AutoProgress.MODES:
+		modes.add_item(mode_name)
+	modes.select(auto_progress.mode)
+	modes.item_selected.connect(func(index: int):
+		auto_progress.set_mode(index)
+		refresh_auto_log())
+	UI.put(card,modes,Rect2(119,109,300,35))
+	var party_lock := CheckBox.new()
+	pages.style_setting_check(party_lock)
+	party_lock.name = "AutoProgressPartyLock"
+	party_lock.text = "Закрепить текущий отряд"
+	party_lock.button_pressed = auto_progress.party_locked
+	party_lock.tooltip_text = "Бот не меняет состав и расстановку героев."
+	party_lock.toggled.connect(func(value: bool):
+		auto_progress.set_party_locked(value)
+		save_window_preferences()
+		refresh_auto_log())
+	UI.put(card,party_lock,Rect2(119,145,300,30))
+	var cancel := UI.button(card,"Назад" if auto_progress.enabled else "Отмена",Rect2(27,310,228,44),close_auto_progress,17)
+	cancel.name = "CancelAutoProgress"
+	cancel.grab_focus()
+	if auto_progress.enabled:
+		auto_status = UI.heading(card,"",Rect2(24,74,width-48,30),18)
+		var log_box := UI.plate(card,Rect2(25,181,width-50,78),UI.INK,UI.BORDER)
+		auto_log = RichTextLabel.new()
+		auto_log.add_theme_font_size_override("normal_font_size",15)
+		UI.put(log_box,auto_log,Rect2(13,8,width-78,62))
+		refresh_auto_log()
+		UI.button(card,"Папка журнала",Rect2(146,267,246,32),func(): OS.shell_open(ProjectSettings.globalize_path("user://")),15)
+		UI.button(card,"Остановить",Rect2(283,310,228,44),func():
+			stop_auto_progress()
+			close_auto_progress(),17).name = "StopAutoProgress"
+	else:
+		UI.heading(card,"Передать отряд автопилоту?",Rect2(24,73,width-48,33),22)
+		var summary := UI.plate(card,Rect2(25,181,width-50,113),UI.INK,UI.BORDER)
+		var description := UI.label(summary,
+			"Меняет состав, таланты и экипировку. Тратит золото, продаёт и разбирает лишние вещи.\n\nРаботает в запущенной игре. Кнопка робота открывает управление.",
+			Rect2(15,7,width-80,99),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UI.button(card,"Включить",Rect2(283,310,228,44),func():
+			auto_progress.start(game,"" if testing else AutoProgress.LOG_PATH)
+			refresh_auto_button()
+			close_auto_progress(),17).name = "StartAutoProgress"
+
+func close_auto_progress() -> void:
+	if is_instance_valid(auto_popup):
+		var overlay := auto_popup
+		auto_popup = null
+		auto_log = null
+		auto_status = null
+		remove_child(overlay)
+		overlay.queue_free()
+
+func refresh_auto_button() -> void:
+	auto_button.set_pressed_no_signal(auto_progress.enabled)
+	auto_button.tooltip_text = "Авто-прогресс включён · журнал и управление" if auto_progress.enabled else "Авто-прогресс"
+
+func refresh_auto_log() -> void:
+	if not is_instance_valid(auto_log):
+		return
+	auto_status.text = "Стратегия · "+AutoProgress.STRATEGIES[auto_progress.strategy]
+	var lines := auto_progress.recent.duplicate()
+	lines.reverse()
+	if auto_progress.log_error != OK:
+		lines.insert(0,"Запись журнала временно недоступна.")
+	auto_log.text = "\n\n".join(lines)
+
+func stop_auto_progress(reason := "Управление передано игроку.") -> void:
+	auto_progress.stop(reason)
+	refresh_auto_button()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(auto_popup) and event.is_action_pressed("ui_cancel"):
+		close_auto_progress()
+		get_viewport().set_input_as_handled()
 
 func close_game() -> void:
 	if tray.indicator != null:
@@ -479,6 +919,8 @@ func close_game() -> void:
 	exit_game()
 
 func exit_game() -> void:
+	stop_auto_progress("Игра закрыта.")
+	discord_presence.stop_bridge()
 	game.finish_fight_report("session_end")
 	game.flush_fight_reports()
 	game.record_progress("session_ended",{},true)
@@ -490,17 +932,24 @@ func toggle_pause() -> void:
 	commit()
 
 func toggle_farm() -> void:
+	if game.s.abyss:
+		if game.finish_abyss("stopped"):
+			commit()
+		return
 	game.s.farmLock = not game.s.farmLock
+	if not game.s.farmLock:
+		game.cancel_recovery_retry()
+	auto_progress.hold_manual_route()
 	if game.s.stage == 9:
 		if game.s.farmLock:
 			game.s.done = false
-		elif game.s.attempt and game.s.enemy == null:
+		elif game.s.attempt and (game.s.enemy == null or not game.s.enemy.b):
 			game.refund_queued_seal()
 			game.s.attempt = false
 	commit()
 
 func summon_boss() -> void:
-	if game.summon():
+	if (game.start_abyss() if game.s.abyss else game.summon()):
 		commit()
 
 func cast_manual(index: int) -> void:
@@ -524,7 +973,23 @@ func commit() -> void:
 	paint()
 
 func _process(delta: float) -> void:
-	update_stage_bar(delta)
+	if auto_progress.enabled and is_instance_valid(profile_popup):
+		profile_guide_wait += delta
+		if profile_guide_wait >= 5.0:
+			auto_progress.note("guide","Гайд закрыт","Продолжаю авто-прогресс после пояснения об открытии.",{"level":profile_guide_level})
+			acknowledge_profile_guide(profile_guide_level)
+	else:
+		profile_guide_wait = 0.0
+	var draw_active: bool = not tray.in_tray and not tray.rendering_suspended and get_window().mode != Window.MODE_MINIMIZED
+	if draw_active:
+		update_stage_bar(delta)
+	if draw_active and is_instance_valid(farm_icon) and farm_icon.visible:
+		if farm.button_pressed:
+			farm_icon.rotation = fposmod(farm_icon.rotation+delta*1.35,TAU)
+			farm_icon.modulate = Color(1.0,1.0,.84+.16*sin(farm_icon.rotation))
+		else:
+			farm_icon.rotation = 0.0
+			farm_icon.modulate = Color(.87,.82,.78)
 	if testing:
 		return
 	tick_time += minf(.25,delta)
@@ -532,14 +997,21 @@ func _process(delta: float) -> void:
 	save_time += delta
 	game.notice_time = maxf(0,game.notice_time-delta)
 	while tick_time >= Combat.STEP:
+		if game.update_world_event():
+			save_now()
 		game.tick(Combat.STEP)
 		tick_time -= Combat.STEP
+	if auto_progress.enabled and social.trades.pending().is_empty() and auto_progress.tick(minf(delta,.25)):
+		refresh_auto_log()
+		save_now()
 	if paint_time >= .15:
 		paint_time = 0.0
-		if not tray.in_tray:
+		if draw_active:
 			paint()
 		else:
 			seen_ready_counts = game.skill_ready_counts.duplicate()
+			if auto_progress.enabled:
+				show_profile_unlocks()
 	if save_time >= 10:
 		save_time = 0.0
 		save_now()
@@ -554,8 +1026,12 @@ func paint() -> void:
 	gold.add_theme_font_size_override("font_size",font_size)
 	var gold_width := UI.bold.get_string_size(gold.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 	gold_icon.position.x = roundf(gold.position.x+gold.size.x-gold_width-gold_icon.size.x-4)
-	place.text = C.ZONES[data.stage]
-	if data.rest > 0:
+	place.text = "Бездна · цепочка боссов" if data.abyss else C.ZONES[data.stage]
+	if data.starterPending:
+		enemy.text = "Выбери героя"
+	elif data.abyss:
+		enemy.text = C.BOSSES[data.enemy.species] if data.enemy != null else ("Следующий босс…" if data.abyssActive else "Забег завершён")
+	elif data.rest > 0:
 		enemy.text = "Отдых · %d с" % ceili(data.rest)
 	elif data.done:
 		enemy.text = "ПОБЕДА"
@@ -564,22 +1040,45 @@ func paint() -> void:
 	else:
 		enemy.text = "БОСС · " + C.BOSSES[data.stage] if data.enemy.b else C.MOBS[data.enemy.get("species",data.stage)]
 	paint_stage_progress(data)
-	objective.text = "Кампания завершена" if data.done else ("Печатей: %d" % data.seals if data.stage == 9 else "")
-	var seconds := floori(data.activeTime)
+	objective.text = "Побеждено: %d" % data.abyssWave if data.abyss else ("Кампания завершена" if data.done else ("Печатей: %d" % data.seals if data.stage == 9 else ""))
+	objective.visible = not synergy_badge.visible
+	if synergy_badge.visible and not objective.text.is_empty():
+		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()+"\n\n"+objective.text
+	var seconds := floori(data.abyssElapsed if data.abyss else data.activeTime)
+	clock.tooltip_text = "Время текущего забега" if data.abyss else "Активное игровое время"
 	clock.text = "%02d:%02d:%02d" % [floori(seconds/3600.0),floori(seconds/60.0)%60,seconds%60]
-	var hero := game.selected
-	level_tag.text = "Ур. %d" % game.hero_level(hero)
-	xp.text = "XP %d / %d" % [game.experience(hero),game.need_xp(hero)]
-	xp.tooltip_text = C.HEROES[hero]
-	xp_bar.value = float(game.experience(hero))/game.need_xp(hero)
+	var profile_xp := game.profile_level_progress()
+	var profile_goal := game.profile_level_goal()
+	xp.text = "Профиль · Ур. %d     XP %d / %d" % [game.profile_level(),profile_xp,profile_goal]
+	xp_bar.value = (profile_xp+float(data.profileXpFraction))/profile_goal
 	notice.text = game.last_notice if game.notice_time > 0 else ""
+	notice.add_theme_color_override("font_color",Color("#ff8586") if notice.text.begins_with("Отряд погиб") else UI.GOLD)
 	notice_panel.visible = show_notices and not notice.text.is_empty()
 	pause.text = "Играть" if data.paused else "Пауза"
+	pause.disabled = data.starterPending
+	auto_button.disabled = data.starterPending
+	farm.disabled = data.starterPending or (data.abyss and not data.abyssActive)
 	farm.set_pressed_no_signal(data.farmLock)
-	farm.tooltip_text = "Тратит по одной печати на бой. По окончании печатей отряд возвращается на локацию 9." if data.stage == 9 else "Остаться в области и фармить без автоматического вызова босса."
+	farm.tooltip_text = "Автоповтор босса. По окончании печатей отряд возвращается на этап 9." if data.stage == 9 else "Фарм на текущем этапе без продвижения и лимита попытки."
+	if farm.button_pressed:
+		farm.tooltip_text = "Зацикливание включено\n"+farm.tooltip_text
+	retry_card.visible = not data.abyss and data.retryZone >= 0
+	if retry_card.visible:
+		var remaining := ceili(data.retryRemaining)
+		retry_caption.text = "Этап %d · повтор" % (data.retryZone+1)
+		retry_clock.text = "%02d:%02d" % [remaining/60,remaining%60] if remaining > 0 else "После боя"
+		retry_fill.size.x = 158.0*data.retryRemaining/Combat.RETRY_DELAY
 	summon.disabled = not game.can_summon()
-	summon.tooltip_text = "Сначала пройдите маршрут Пустого короля." if data.stage == 9 and not data.cleared[9] and data.kills < Combat.route_goal(9,data.hardcore) else "Печать открывает бой с Пустым королём на десятом этапе."
+	summon.tooltip_text = "Одна печать призывает Пустого короля. Печать можно найти в добыче или купить в магазине."
 	summon.text = "Призвать короля · %d" % data.seals if data.stage == 9 else "Босс автоматически"
+	farm_icon.visible = not data.abyss
+	farm_stop.visible = data.abyss
+	if data.abyss:
+		farm.set_pressed_no_signal(false)
+		farm.tooltip_text = "Завершить забег и записать результат."
+		summon.text = "Забег идёт" if data.abyssActive else "Начать забег"
+		summon.disabled = data.abyssActive
+		summon.tooltip_text = "Цепочка боссов без печатей. Каждый следующий сильнее."
 	var cooldown_group := 0
 	for position in range(game.party_capacity()-1,-1,-1):
 		var member: int = data.partySlots[position]
@@ -592,7 +1091,7 @@ func paint() -> void:
 		var button := spells[i]
 		button.visible = game.active(floori(i/3.0))
 		var remaining := ceili(game.cooldown(i))
-		button.text = "%dс" % remaining if remaining > 0 else ""
+		button.text = "∞" if i in C.PASSIVE_SKILLS else "%dс" % remaining if remaining > 0 else ""
 		button.disabled = not game.can_cast(i)
 		var frame := skill_cooldown_frames[i] if remaining > 0 else skill_idle_frames[i]
 		if button.get_theme_stylebox("disabled") != frame:
@@ -601,8 +1100,83 @@ func paint() -> void:
 			seen_ready_counts[i] = game.skill_ready_counts[i]
 			if button.visible and not tray.in_tray:
 				pulse_skill(i)
+	for index in range(tab_buttons.size()):
+		var destination: int = TAB_DESTINATIONS[index]
+		var required: int = game.TAB_UNLOCKS.get(destination,1)
+		var unlocked := can_open_page(destination)
+		tab_buttons[index].disabled = not unlocked
+		tab_buttons[index].tooltip_text = TAB_NAMES[index] if unlocked else ("Сначала выбери первого героя" if game.s.starterPending else UI.profile_lock_hint(TAB_NAMES[index],required))
 	update_tab_alerts()
 	pages.refresh()
+	if not testing:
+		show_profile_unlocks()
+
+func show_profile_unlocks(preview_level := 0) -> void:
+	if game.s.starterPending or is_instance_valid(profile_popup) or is_instance_valid(auto_popup) or has_node("OfflineSummary"):
+		return
+	var current := game.profile_level()
+	var latest := 0
+	var rows: Array[Array] = []
+	for step: int in game.PROFILE_UNLOCKS:
+		var should_show: bool = step == preview_level if preview_level > 0 else step > game.s.profileTutorialSeen and step <= current
+		if should_show:
+			latest = step
+			for entry: Array in game.PROFILE_UNLOCKS[step]:
+				rows.append([step,entry[0],entry[1]])
+	if rows.is_empty():
+		return
+
+	profile_guide_level = latest
+	profile_guide_wait = 0.0
+	profile_popup = ColorRect.new()
+	profile_popup.name = "ProfileUnlocks"
+	profile_popup.z_index = 180
+	profile_popup.color = Color("#0e0912de")
+	UI.put(self,profile_popup,Rect2(Vector2.ZERO,Vector2(frame_size)))
+	var row_height := 86
+	var available_rows := clampi(floori((frame_size.y-185.0)/row_height),1,4)
+	var visible_rows := mini(available_rows,rows.size())
+	var height := 173+visible_rows*row_height
+	var width := 550
+	var origin := (Vector2(frame_size)-Vector2(width,height))*.5
+	var card := UI.plate(profile_popup,Rect2(origin,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
+	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
+	UI.trim(card,Rect2(0,0,width,height),38)
+	UI.banner(card,Rect2(16,16,width-32,53))
+	UI.heading(card,"УРОВЕНЬ ПРОФИЛЯ %d" % current,Rect2(25,16,width-50,53),26)
+	UI.heading(card,"Новые возможности",Rect2(28,78,width-56,28),19)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UI.put(card,scroll,Rect2(22,112,width-44,visible_rows*row_height))
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation",4)
+	scroll.add_child(list)
+	for row: Array in rows:
+		var tile := Panel.new()
+		tile.custom_minimum_size = Vector2(0,row_height-4)
+		tile.add_theme_stylebox_override("panel",UI.stone_box(UI.SOFT_INK,UI.BORDER))
+		list.add_child(tile)
+		var heading := UI.heading(tile,"Ур. %d  ·  %s" % [row[0],row[1]],Rect2(8,3,471,24),17)
+		heading.anchor_right = 1.0
+		heading.offset_right = -8
+		var description := UI.label(tile,row[2],Rect2(14,26,459,48),16,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+		description.anchor_right = 1.0
+		description.offset_right = -14
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var button := UI.button(card,"Продолжить",Rect2((width-232)/2.0,height-49,232,36),func():
+		acknowledge_profile_guide(latest),17)
+	button.name = "ProfileUnlockContinue"
+	button.grab_focus()
+
+func acknowledge_profile_guide(level: int) -> void:
+	if not is_instance_valid(profile_popup):
+		return
+	profile_guide_wait = 0.0
+	game.s.profileTutorialSeen = maxi(game.s.profileTutorialSeen,level)
+	profile_popup.queue_free()
+	profile_popup = null
+	save_now()
 
 func grouped_gold(amount: int) -> String:
 	var digits := str(amount)
@@ -612,16 +1186,25 @@ func grouped_gold(amount: int) -> String:
 
 func update_tab_alerts() -> void:
 	var points := 0
-	for hero in range(C.HERO_IDS.size()):
-		for talent in range(8):
+	for hero: int in game.s.partySlots:
+		if not game.active(hero):
+			continue
+		for talent in range(C.TALENT_COUNT):
 			if game.can_rank(hero,talent):
 				points += game.points(hero)
 				break
 	var recruit: int = game.legacy_price("slots",0)
-	var alerts := ["",str(points) if points > 0 else "","!" if game.used() >= game.capacity()-3 else "","","","!" if recruit > 0 and game.s.gold >= recruit else ""]
+	var alerts := ["",str(points) if points > 0 else "","N" if game.s.bag.any(func(item): return item.get("new",false)) else ("!" if game.used() >= game.capacity()-3 else ""),"","","","!" if recruit > 0 and game.s.gold >= recruit else ""]
 	for index in range(alerts.size()):
 		tab_alerts[index].get_parent().visible = show_tab_alerts and not alerts[index].is_empty()
 		tab_alerts[index].text = alerts[index]
+	update_social_badge()
+
+func update_social_badge() -> void:
+	var badge: Label = tab_alerts.back()
+	var count := social.notification_count()
+	badge.get_parent().visible = show_tab_alerts and count > 0
+	badge.text = "9+" if count > 9 else str(count)
 
 func pulse_skill(index: int) -> void:
 	if flare_tweens[index] != null and flare_tweens[index].is_valid():

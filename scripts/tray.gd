@@ -4,7 +4,7 @@ const OPEN := 1
 const PAUSE := 2
 const EXIT := 3
 const TASKBAR_RESOURCE := "res://native/tray_window.bin"
-const TASKBAR_CACHE := "user://tray_window_v2.exe"
+const TASKBAR_CACHE := "user://tray_window_v3.exe"
 var indicator: StatusIndicator
 var popup: PopupMenu
 var app
@@ -13,11 +13,17 @@ var taskbar_helper := ""
 var taskbar_helper_pid := -1
 var window_action := ""
 var helper_action := ""
+var visibility_pid := -1
+var visibility_path := ""
+var visibility_timer := 0.0
+var rendering_suspended := false
+var manage_render_budget := false
 
 func supported() -> bool:
 	return DisplayServer.has_feature(DisplayServer.FEATURE_STATUS_INDICATOR) and not Engine.is_embedded_in_editor()
 
 func _ready() -> void:
+	manage_render_budget = not app.testing
 	if not supported():
 		return
 	get_tree().auto_accept_quit = false
@@ -44,6 +50,12 @@ func _ready() -> void:
 		if not taskbar_helper.is_empty():
 			indicator.visible = true
 			hide_taskbar_button()
+			if manage_render_budget:
+				visibility_path = OS.get_temp_dir().path_join("ironbound-window-%d.txt" % OS.get_process_id())
+				DirAccess.remove_absolute(visibility_path)
+				var args := taskbar_arguments("observe")
+				args.append(visibility_path)
+				visibility_pid = OS.create_process(taskbar_helper,args,false)
 
 func on_indicator_pressed(mouse_button: int, _position: Vector2i) -> void:
 	if mouse_button == MOUSE_BUTTON_LEFT:
@@ -71,7 +83,12 @@ func hide_taskbar_button() -> void:
 	if not taskbar_helper.is_empty():
 		window_action = "apply"
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if manage_render_budget:
+		visibility_timer -= delta
+		if visibility_timer <= 0.0:
+			visibility_timer = .35
+			update_render_budget()
 	if taskbar_helper_pid > 0 and OS.is_process_running(taskbar_helper_pid):
 		return
 	if helper_action == "show" and not in_tray:
@@ -81,6 +98,24 @@ func _process(_delta: float) -> void:
 	window_action = ""
 	if not helper_action.is_empty():
 		taskbar_helper_pid = OS.create_process(taskbar_helper,taskbar_arguments(helper_action),false)
+
+func update_render_budget() -> void:
+	var window: Window = app.get_window()
+	var covered := not window.has_focus() and visibility_pid > 0 and FileAccess.file_exists(visibility_path) and FileAccess.get_file_as_string(visibility_path) == "covered"
+	var suspend := in_tray or window.mode == Window.MODE_MINIMIZED or covered
+	Engine.max_fps = 12 if suspend else (60 if window.has_focus() else 30)
+	if suspend == rendering_suspended:
+		return
+	rendering_suspended = suspend
+	RenderingServer.render_loop_enabled = not suspend
+	app.battle.set_process(not suspend)
+	if not suspend:
+		app.paint()
+
+func _exit_tree() -> void:
+	if rendering_suspended:
+		RenderingServer.render_loop_enabled = true
+		Engine.max_fps = 0
 
 func taskbar_button_is_hidden() -> bool:
 	return not taskbar_helper.is_empty() and OS.execute(taskbar_helper,taskbar_arguments("check")) == 0
@@ -98,6 +133,8 @@ func minimize() -> void:
 	refresh_menu()
 	in_tray = true
 	app.battle.set_process(false)
+	if manage_render_budget:
+		update_render_budget()
 	indicator.visible = true
 	if taskbar_helper.is_empty():
 		app.get_window().mode = Window.MODE_MINIMIZED
@@ -116,6 +153,8 @@ func restore() -> void:
 	on_focus_entered()
 
 func on_focus_entered() -> void:
+	if manage_render_budget:
+		update_render_budget()
 	if not taskbar_helper.is_empty() or not in_tray or app.get_window().mode == Window.MODE_MINIMIZED:
 		return
 	in_tray = false

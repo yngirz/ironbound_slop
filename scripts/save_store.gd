@@ -1,7 +1,11 @@
 extends RefCounted
 
 const Progress = preload("res://scripts/progression.gd")
+const C = Progress.C
 const DEFAULT_PATH := "user://ironbound_party15.json"
+const OFFLINE_RATE := .25
+const OFFLINE_CAP_SECONDS := 43200.0
+const OFFLINE_REPORT_SECONDS := 3600.0
 var path := DEFAULT_PATH
 
 func write_game(game) -> Error:
@@ -83,11 +87,42 @@ func clean_item(raw: Variant, hero: int, slot: int = -1) -> Variant:
 			if word in raw.name.to_lower():
 				owner = "priest"
 				break
-	var item := {"id":raw.id.left(120),"name":raw.name.left(120),"slot":index,"q":clampi(raw.q,0,3),"power":clampi(raw.power,1,1_000_000_000),"owner":owner}
+	var item := {"id":raw.id.left(120),"name":raw.name.left(120),"slot":index,"q":clampi(raw.q,0,C.VOID),"power":clampi(raw.power,1,1_000_000_000),"owner":owner}
 	item.zone = clampi(safe_number(raw.get("zone"),0),0,10)
+	if raw.get("origin") in ["craft","shop","abyss"]:
+		item["origin"] = raw.origin
+	if raw.get("new") == true:
+		item["new"] = true
+	if raw.get("pinned") is bool and raw.pinned:
+		item["pinned"] = true
 	if hero < 0:
 		item.cell = clampi(safe_number(raw.get("cell"),-1),-1,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT-1)
 	return item
+
+func migrate_route_kills(kills: int, stage: int, hardcore: bool, looping: bool, saved_version: int) -> int:
+	var previous: int = (Progress.C.SHORT_HARD_ROUTE if hardcore else Progress.C.SHORT_NORMAL_ROUTE)[stage] if saved_version == 1 else Progress.C.previous_route_goal(stage,hardcore)
+	var progress := 1+posmod(kills-1,previous) if looping and kills > 0 else mini(kills,previous)
+	return floori(float(progress)*Progress.C.route_goal(stage,hardcore)/previous)
+
+func resume_timed_out_route(data: Dictionary, raw: Dictionary) -> void:
+	var stage := clampi(safe_number(raw.get("retryStage"),-1),-1,data.frontier)
+	if stage < 0 or safe_number(raw.get("retryKills"),0) != 0 or raw.get("retryBoss") == true:
+		return
+	for entry: String in data.logs:
+		if entry.begins_with("Время вышло · этап %d · " % (stage+1)):
+			data.stage = stage
+			data.kills = 0
+			data.enemies.clear()
+			data.enemy = null
+			data.cycle = 0.0
+			data.rest = 0.0
+			data.attempt = false
+			data.farmLock = false
+			var marks: Array = data.wipeMarksHardcore if data.hardcore else data.wipeMarksNormal
+			marks[stage] = -1.0
+			return
+		if entry.begins_with("Отряд погиб · этап ") or entry.begins_with("Новая попытка · этап "):
+			return
 
 func safe_number(value: Variant, fallback: Variant) -> Variant:
 	if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)):
@@ -123,9 +158,18 @@ func clean_enemy(raw: Variant, fallback_slot: int, data: Dictionary, legacy := f
 	var armor := Progress.C.encounter_armor(stage,boss,data.hardcore)
 	var saved_armor := clampf(safe_number(raw.get("armor"),armor),0,.5)
 	var revision := int(safe_number(raw.get("balanceRevision"),0))
-	if revision in [2,3]:
-		var old_health := Progress.C.encounter_health(stage,boss,data.hardcore)
-		var old_attack := Progress.C.encounter_attack(stage,boss,data.hardcore)
+	if revision == 10 and data.hell and not data.abyss and boss and stage in [7,8]:
+		attack = roundf(attack*Progress.C.hell_boss_attack_scale(stage)/3.3)
+	elif revision == 7:
+		attack *= Progress.C.attack_boost(stage,boss)
+	elif revision in [4,5,6]:
+		var factor := Progress.C.encounter_health(stage,boss,data.hardcore)/Progress.C.base_encounter_health(stage,boss,data.hardcore)
+		health *= factor
+		maximum *= factor
+		attack *= Progress.C.encounter_attack(stage,boss,data.hardcore)/Progress.C.base_encounter_attack(stage,boss,data.hardcore)
+	elif revision in [2,3]:
+		var old_health := Progress.C.base_encounter_health(stage,boss,data.hardcore)
+		var old_attack := Progress.C.base_encounter_attack(stage,boss,data.hardcore)
 		if data.hardcore:
 			old_health = ([31000,36500,41000,52000,64000,78000,96000,118000,145000,258000] if boss else [10500,11500,13200,15200,17700,20500,24000,28000,33000,40000])[stage]
 			old_attack = ([720,775,830,960,1120,1280,1480,1710,2010,2750] if boss else [240,280,330,380,445,510,590,680,775,900])[stage]
@@ -145,31 +189,44 @@ func clean_enemy(raw: Variant, fallback_slot: int, data: Dictionary, legacy := f
 		maximum *= factor
 		attack *= Progress.C.encounter_attack(stage,boss,data.hardcore)/Progress.C.previous_attack(stage,boss,data.hardcore,previous_hardcore)
 		saved_armor = armor
+	if revision < 12 and boss and not data.abyss and not (data.hardcore and not data.hell and stage == 3):
+		var health_factor := Progress.C.campaign_boss_health_scale(stage,data.hardcore,data.hell)
+		health *= health_factor
+		maximum *= health_factor
+		attack *= Progress.C.campaign_boss_attack_scale(stage,data.hardcore,data.hell)
+		if data.hell and stage == 6:
+			attack *= Progress.C.hell_boss_attack_scale(stage)/3.3
+	if revision < 13 and boss and not data.abyss and data.hardcore and not data.hell and stage == 3:
+		health *= .93
+		maximum *= .93
+		attack *= .88
 	return {
 		"hp":minf(health,maximum),"max":maximum,"atk":attack,"b":boss,"magic":raw.get("magic") == true,
-		"armor":saved_armor,"species":clampi(safe_number(raw.get("species"),stage),0,9),"ordinal":clampi(safe_number(raw.get("ordinal"),fallback_slot),0,2),
-		"x":clampf(safe_number(raw.get("x"),327.0+fallback_slot*22.0),5,390),
+		"armor":saved_armor,"species":clampi(safe_number(raw.get("species"),stage),0,9),"ordinal":clampi(safe_number(raw.get("ordinal"),fallback_slot),0,Progress.C.MAX_PACK_SIZE-1),
+		"x":clampf(safe_number(raw.get("x"),327.0+fallback_slot*22.0),5,400),
 		"attackIn":clampf(safe_number(raw.get("attackIn"),1.35+fallback_slot*.47),0,4),
 		"moves":maxi(0,safe_number(raw.get("moves"),0)),"stun":clampf(safe_number(raw.get("stun"),0.0),0,4),
 		"pose":0.0,"hurt":0.0,"balanceRevision":Progress.C.BALANCE_REVISION
 	}
 
-func clean_party(raw: Dictionary, rank: int) -> Array:
+func clean_party(raw: Dictionary, roster: Array) -> Array:
 	var result := [-1,-1,-1]
-	var capacity := mini(rank,Progress.C.PARTY_LIMIT)
+	var capacity := mini(roster.count(true),Progress.C.PARTY_LIMIT)
+	if capacity == 0:
+		return result
 	if raw.get("partySlots") is Array:
 		for position in range(mini(capacity,raw.partySlots.size())):
 			var hero: int = safe_number(raw.partySlots[position],-1)
-			if hero >= 0 and hero < rank and hero not in result:
+			if hero >= 0 and hero < roster.size() and roster[hero] and hero not in result:
 				result[position] = hero
 	else:
-		result[0] = 0
+		result[0] = roster.find(true)
 		var legacy: Dictionary = raw.party if raw.get("party") is Dictionary else {}
 		for hero in range(1,capacity):
-			if legacy.get(Progress.C.HERO_IDS[hero],true) == true:
+			if roster[hero] and legacy.get(Progress.C.HERO_IDS[hero],true) == true:
 				result[hero] = hero
 	if result == [-1,-1,-1]:
-		result[0] = 0
+		result[0] = roster.find(true)
 	return result
 
 func install(game, raw: Dictionary) -> bool:
@@ -183,18 +240,34 @@ func install(game, raw: Dictionary) -> bool:
 			data[key] = value
 		elif fallback is float or fallback is int:
 			data[key] = safe_number(value,fallback)
-		elif key in Progress.TALENT_KEYS or key in ["cleared","knightExtra","cool","gunnerCD","assassinCD"]:
+		elif key in Progress.TALENT_KEYS or key in ["cleared","knightExtra","cool","gunnerCD","assassinCD","succubusCD","runemageCD","linaCD","klinCD","archerCD","swordsmanCD","noonCD","samuraiCD"]:
 			data[key] = clean_array(value,fallback)
+	data.relics = clean_array(raw.get("relics"),data.relics)
+	data.relicSlots = clean_array(raw.get("relicSlots"),data.relicSlots)
+	data.relicPhoenixUsed = raw.get("relicPhoenixUsed") == true
 	for key in Progress.TALENT_KEYS+["knightExtra"]:
 		for i in range(data[key].size()):
 			data[key][i] = clampi(data[key][i],0,5)
+	restore_talents(data,raw)
+	for resource in ["fragments","catalysts"]:
+		data[resource] = clean_array(raw.get(resource),data[resource])
+		for quality in range(4):
+			data[resource][quality] = clampi(data[resource][quality],0,1_000_000_000)
+	var supply_slots: Variant = raw.get("supplySlots")
+	if supply_slots is Dictionary:
+		for key in ["seal","fragments0","fragments1","fragments2","fragments3","catalysts0","catalysts1","catalysts2","catalysts3"]:
+			if supply_slots.get(key) is Array:
+				data.supplySlots[key] = supply_slots[key].slice(0,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT).map(
+					func(cell): return clampi(safe_number(cell,-1),-1,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT-1))
 	for key in Progress.POINT_KEYS+Progress.XP_KEYS+["gold","kills","seals","total","sealMeter","time","activeTime","rest"]:
 		data[key] = maxi(0,data[key]) if data[key] is int else maxf(0,data[key])
+	data.petMobKills = clampi(data.petMobKills,0,300)
+	data.petSelected = clampi(data.petSelected,-1,2)
 	data.level = clampi(data.level,1,1_000_000)
 	data.stage = clampi(data.stage,0,9)
 	data.frontier = clampi(data.frontier,data.stage,9)
-	data.packLeft = clampi(data.packLeft,0,3)
-	data.encounterSize = clampi(data.encounterSize,0,3)
+	data.packLeft = clampi(data.packLeft,0,Progress.C.MAX_PACK_SIZE)
+	data.encounterSize = clampi(data.encounterSize,0,Progress.C.MAX_PACK_SIZE)
 	var hero_count: int = Progress.C.HERO_IDS.size()
 	data.castTarget = clampi(data.castTarget,0,hero_count-1)
 	data.blessTarget = clampi(data.blessTarget,0,hero_count-1)
@@ -202,6 +275,14 @@ func install(game, raw: Dictionary) -> bool:
 	data.shadowTime = clampf(data.shadowTime,0,5.75)
 	for index in range(3):
 		data.assassinCD[index] = clampf(data.assassinCD[index],0,Progress.C.COOLDOWNS[index+9])
+		data.succubusCD[index] = clampf(data.succubusCD[index],0,Progress.C.COOLDOWNS[index+12])
+		data.runemageCD[index] = clampf(data.runemageCD[index],0,Progress.C.COOLDOWNS[index+15])
+		data.linaCD[index] = clampf(data.linaCD[index],0,Progress.C.COOLDOWNS[index+18])
+		data.klinCD[index] = clampf(data.klinCD[index],0,Progress.C.COOLDOWNS[index+21])
+		data.archerCD[index] = clampf(data.archerCD[index],0,Progress.C.COOLDOWNS[index+24])
+		data.swordsmanCD[index] = clampf(data.swordsmanCD[index],0,Progress.C.COOLDOWNS[index+27])
+		data.noonCD[index] = clampf(data.noonCD[index],0,Progress.C.COOLDOWNS[index+30])
+		data.samuraiCD[index] = clampf(data.samuraiCD[index],0,Progress.C.COOLDOWNS[index+33])
 	data.heroX = clean_array(raw.get("heroX"),data.heroX)
 	for hero in range(hero_count):
 		data.heroX[hero] = clampf(data.heroX[hero],-1,390)
@@ -213,13 +294,34 @@ func install(game, raw: Dictionary) -> bool:
 				var group: String = Progress.LEGACY_GROUPS[tier]
 				if raw.meta.get(group) is Dictionary:
 					data.meta[group][key] = clampi(safe_number(raw.meta[group].get(key),0),0,Progress.C.legacy_limit(key,tier))
-	data.partySlots = clean_party(raw,data.meta.slots)
+	if raw.get("heroUnlocked") is Array:
+		data.heroUnlocked = clean_array(raw.heroUnlocked,data.heroUnlocked)
+	else:
+		for hero in range(mini(6,data.meta.slots)):
+			data.heroUnlocked[hero] = true
+	if data.starterPending:
+		data.heroUnlocked.fill(false)
+	elif data.heroUnlocked.count(true) == 0:
+		data.heroUnlocked[0] = true
+	data.meta.slots = maxi(data.meta.slots,data.heroUnlocked.count(true))
+	data.partySlots = clean_party(raw,data.heroUnlocked)
+	data.debugModifiers = clean_array(raw.get("debugModifiers"),data.debugModifiers)
+	if safe_number(raw.get("damageRules"),0) < 2:
+		data.debugModifiers[0] = 1.0
+		data.debugModifiers[2] = 1.0
+	data.damageRules = 2
+	for index in range(data.debugModifiers.size()):
+		data.debugModifiers[index] = clampf(data.debugModifiers[index],1.0 if index == 0 else 0.0,10.0)
+	data.klinGuard = clampf(data.klinGuard,0,2)
+	data.klinReboot = clampf(data.klinReboot,0,4)
+	data.klinShield = maxf(-1,data.klinShield)
+	data.klinAbsorbed = maxf(0,data.klinAbsorbed)
 	for hero in range(1,hero_count):
 		var level_key: String = Progress.LEVEL_KEYS[hero]
 		var xp_key: String = Progress.XP_KEYS[hero]
 		var points_key: String = Progress.POINT_KEYS[hero]
-		var unlocked: bool = data.meta.slots > hero
-		var inherit: bool = unlocked and hero != Progress.C.ASSASSIN
+		var unlocked: bool = data.heroUnlocked[hero]
+		var inherit: bool = unlocked and hero < Progress.C.ASSASSIN
 		if not raw.has(level_key):
 			data[level_key] = data.level if inherit else 1
 		data[level_key] = clampi(data[level_key],1,1_000_000)
@@ -250,9 +352,9 @@ func install(game, raw: Dictionary) -> bool:
 				visited[item.id] = true
 			if data.bag.size() >= Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT:
 				break
-	if not data.done and data.rest <= 0:
+	if (not data.done or data.abyssActive) and data.rest <= 0:
 		if raw.get("enemies") is Array:
-			for value in raw.enemies.slice(0,3):
+			for value in raw.enemies.slice(0,Progress.C.MAX_PACK_SIZE):
 				var enemy := clean_enemy(value,data.enemies.size(),data)
 				if not enemy.is_empty():
 					data.enemies.append(enemy)
@@ -281,6 +383,7 @@ func install(game, raw: Dictionary) -> bool:
 	if not raw.has("cleared"):
 		for i in range(10):
 			data.cleared[i] = i < data.frontier or data.done
+	data.hardcore = data.hardcore or data.hell
 	data.hardcoreUnlocked = data.hardcoreUnlocked or data.hardcore or data.cleared[9] or data.done
 	if data.done and not data.hardcore:
 		data.stage = 8
@@ -300,7 +403,69 @@ func install(game, raw: Dictionary) -> bool:
 		normal.cleared[9] = true
 		normal.done = false
 		normal.kills = 0
+	restore_friends_data(data,raw)
+	if not raw.has("worldEventSeed"):
+		data.worldEventSeed = randi()
+	data.worldEventHour = maxi(-1,data.worldEventHour)
+	data.worldEventZone = clampi(data.worldEventZone,0,9)
+	data.worldEventKind = clampi(data.worldEventKind,0,Progress.WORLD_EVENT_TITLES.size()-1)
+	data.abyssActive = data.abyss and data.abyssActive
+	data.abyssElapsed = clampf(data.abyssElapsed,0,1.0e9)
+	data.abyssBest = clampf(data.abyssBest,0,1.0e9)
+	data.abyssWave = clampi(data.abyssWave,0,1_000_000)
+	data.abyssBestBosses = clampi(data.abyssBestBosses,0,1_000_000)
+	if not raw.has("profileXp"):
+		data.profileXp = data.total+24*data.friend_records.bosses
+	data.profileXp = clampi(data.profileXp,0,Progress.PROFILE_XP_CAP)
+	data.profileXpFraction = clampf(safe_number(raw.get("profileXpFraction"),0.0),0.0,0.999999999)
+	if not raw.has("profileUnlockFloor") and data.total > 0:
+		data.profileUnlockFloor = 12
+		data.profileTutorialSeen = 12
+	data.profileUnlockFloor = clampi(data.profileUnlockFloor,0,12)
+	data.profileTutorialSeen = clampi(data.profileTutorialSeen,0,12)
+	for key in ["wipeMarksNormal","wipeMarksHardcore","wipeMarksHell"]:
+		data[key] = clean_array(raw.get(key),data[key])
+		for index in range(data[key].size()):
+			data[key][index] = clampf(data[key][index],-1,1)
+	var route_version := int(safe_number(raw.get("routeVersion"),0))
+	if route_version < 2:
+		data.kills = migrate_route_kills(data.kills,data.stage,data.hardcore,data.farmLock or data.cleared[data.stage],route_version)
+		for mode in ["normal","hardcore"]:
+			var progress: Variant = data.difficultyProgress.get(mode)
+			if progress != null:
+				progress.kills = migrate_route_kills(progress.kills,progress.stage,mode == "hardcore",progress.cleared[progress.stage],route_version)
+		if route_version == 1:
+			resume_timed_out_route(data,raw)
+	data.routeVersion = 2
+	if data.abyss or not data.farmLock or data.retryZone != data.stage+1 or data.retryZone > data.frontier:
+		data.retryZone = -1
+		data.retryRemaining = 0.0
+	else:
+		data.retryRemaining = clampf(data.retryRemaining,0.0,game.RETRY_DELAY)
+	if not raw.has("wipeMarkerVersion"):
+		var active_key := "wipeMarksHell" if data.hell else ("wipeMarksHardcore" if data.hardcore else "wipeMarksNormal")
+		for key in ["wipeMarksNormal","wipeMarksHardcore","wipeMarksHell"]:
+			var last: float = data[key][data.retryZone] if data.retryZone >= 0 and key == active_key else -1.0
+			data[key].fill(-1.0)
+			if last >= 0.0:
+				data[key][data.retryZone] = last
+	data.wipeMarkerVersion = 1
+	if data.stage == 9 and not data.abyss:
+		data.kills = 0
+		data.enemies = data.enemies.filter(func(enemy: Dictionary) -> bool: return enemy.b and enemy.species == 9).slice(0,1)
+		data.encounterSize = data.enemies.size()
+		if data.enemies.is_empty():
+			data.cycle = 0.0
+		else:
+			data.enemies[0].ordinal = 0
+			data.attempt = false
+	game.clear_new_hero_effects()
+	for difficulty in ["normal","hardcore","hell"]:
+		var best: Dictionary = data.friend_records[difficulty]
+		if not best.is_empty() and float(best.get("time",0.0)) > 0.0 and float(best.time) < 30.0:
+			data.petFastBoss = true
 	game.s = data
+	game.migrate_relics()
 	game.s.balanceRevision = Progress.C.BALANCE_REVISION
 	if safe_number(raw.get("balanceRevision"),0) < 2:
 		for hero in range(hero_count):
@@ -321,23 +486,130 @@ func install(game, raw: Dictionary) -> bool:
 			game.advance_positions(step,game.living_party())
 			elapsed -= step
 	game.bag_cells()
-	game.selected = clampi(data.selectedHero,0,mini(hero_count-1,data.meta.slots-1))
+	var first_hero: int = data.heroUnlocked.find(true)
+	game.selected = data.selectedHero if game.available(data.selectedHero) else maxi(0,first_hero)
 	data.selectedHero = game.selected
 	for hero in range(hero_count):
 		game.clamp_hp(hero)
 	game.changed()
 	return true
 
-func simulate_offline(game, elapsed: float) -> void:
-	if elapsed <= 15 or game.s.paused or game.s.done:
+func restore_talents(data: Dictionary, raw: Dictionary) -> void:
+	var catalog = Progress.C
+	var saved_upper: Variant = raw.get("upperTalents")
+	var saved_gold := clean_array(raw.get("talentGold"),data.talentGold)
+	var saved_points := clean_array(raw.get("talentPointsSpent"),data.talentPointsSpent)
+	for hero in range(catalog.HERO_IDS.size()):
+		if saved_upper is Array and hero < saved_upper.size():
+			data.upperTalents[hero] = clean_array(saved_upper[hero],data.upperTalents[hero])
+		var legacy: Array = data[Progress.TALENT_KEYS[hero]].duplicate()
+		if hero == catalog.KNIGHT:
+			legacy.append_array(data.knightExtra)
+		var estimate := 0
+		var rank_count := 0
+		for index in range(catalog.TALENT_COUNT):
+			var ranks: int
+			if index < catalog.BASE_TALENT_COUNT:
+				ranks = legacy[index]
+			else:
+				var offset: int = index-catalog.BASE_TALENT_COUNT
+				ranks = clampi(data.upperTalents[hero][offset],0,5)
+				data.upperTalents[hero][offset] = ranks
+			estimate += ranks*catalog.talent_price(index)
+			rank_count += ranks
+		data.talentPointsSpent[hero] = clampi(saved_points[hero],rank_count,rank_count*3)
+		data.talentGold[hero] = 0 if estimate == 0 else (
+			clampi(saved_gold[hero],0,1_000_000_000) if raw.get("talentGold") is Array and hero < raw.talentGold.size() else estimate)
+
+func restore_friends_data(data: Dictionary, raw: Dictionary) -> void:
+	var records: Variant = raw.get("friend_records")
+	if records is Dictionary:
+		for key in ["bosses","wipes"]:
+			data.friend_records[key] = maxi(0,safe_number(records.get(key),0))
+		for difficulty in ["normal","hardcore","hell"]:
+			var record: Variant = records.get(difficulty)
+			if record is Dictionary and safe_number(record.get("time"),0.0) > 0:
+				data.friend_records[difficulty] = {"time":safe_number(record.time,0.0),"zone":clampi(safe_number(record.get("zone"),0),0,9)}
+	var trades: Variant = raw.get("friend_trades")
+	if not trades is Dictionary:
 		return
-	var total: int = game.s.total
-	game.offline = true
-	for _step in range(floori(minf(elapsed,43200) * 2.0)):
-		game.tick(.5)
-		if game.s.done:
-			break
-	game.finish_fight_report("offline_boundary")
-	game.flush_fight_reports()
-	game.offline = false
-	game.log_entry("Офлайн · %d противников" % (game.s.total-total))
+	for id in trades:
+		var row: Variant = trades[id]
+		if not friend_token(id) or not row is Dictionary or not friend_token(row.get("peer")):
+			continue
+		var state: Variant = row.get("state")
+		if state not in ["out","accepted","refused","done"]:
+			continue
+		var entry := {"peer":row.peer,"state":state}
+		if state in ["out","accepted"]:
+			var item: Variant = clean_item(row.get("item"),-1)
+			if item == null:
+				continue
+			entry.item = item
+		if state == "out":
+			var wanted: Variant = row.get("want")
+			if not wanted is String or wanted.is_empty() or wanted.length() > 120:
+				continue
+			entry.want = wanted
+		data.friend_trades[id] = entry
+
+static func friend_token(value: Variant) -> bool:
+	return value is String and value.length() == 32 and value.to_lower() == value and value.is_valid_hex_number(false)
+
+func simulate_offline(game, elapsed: float) -> Dictionary:
+	if elapsed <= 15 or game.s.paused or game.s.starterPending:
+		return {}
+	var simulation = game.get_script().new()
+	simulation.s = game.s.duplicate(true)
+	simulation.s.abyss = false
+	simulation.s.done = false
+	simulation.s.farmLock = false
+	simulation.s.stage = mini(game.s.frontier,8)
+	simulation.s.rest = 0.0
+	simulation.selected = game.selected
+	simulation.offline = true
+	simulation.offline_farm = true
+	simulation.playtest = game.playtest
+	simulation.encounter_serial = game.encounter_serial
+	simulation.clear_encounter()
+	simulation.restore_party()
+	for index in range(Progress.C.ACTIVE.size()):
+		simulation.cooldown_bank(index)[simulation.cooldown_slot(index)] = 0.0
+
+	var covered := minf(elapsed,OFFLINE_CAP_SECONDS)
+	var step: float = simulation.STEP
+	var steps := floori(covered*OFFLINE_RATE/step)
+	var clock := Time.get_unix_time_from_system()-covered
+	for _step in range(steps):
+		clock += step/OFFLINE_RATE
+		simulation.update_world_event(clock)
+		simulation.tick(step)
+	simulation.finish_fight_report("offline_boundary")
+	simulation.flush_fight_reports()
+
+	var heroes: Array[Dictionary] = []
+	for hero: int in game.s.partySlots:
+		if not game.active(hero):
+			continue
+		heroes.append({"hero":hero,"before":game.hero_level(hero),"level":simulation.hero_level(hero),
+			"before_progress":float(game.experience(hero))/game.need_xp(hero),
+			"progress":float(simulation.experience(hero))/simulation.need_xp(hero),
+			"xp":simulation.experience(hero),"goal":simulation.need_xp(hero)})
+	var report := {"elapsed":elapsed,"covered":covered,"simulated":steps*step,"zone":simulation.s.stage,
+		"difficulty":simulation.difficulty_name(),"gold":simulation.s.gold-game.s.gold,
+		"defeated":simulation.s.total-game.s.total,"items":simulation.offline_items,"drops":simulation.offline_highlights,
+		"seals":simulation.s.seals-game.s.seals,"heroes":heroes,
+		"before_profile":game.profile_level(),"profile":simulation.profile_level(),
+		"profile_xp":simulation.s.profileXp-game.s.profileXp}
+	simulation.record_progress("offline_summary",{"elapsed":elapsed,"simulated":report.simulated,"rate":OFFLINE_RATE,
+		"gold":report.gold,"defeated":report.defeated,"items":report.items,"seals":report.seals,"profile_xp":report.profile_xp})
+	for key in ["gold","total","profileXp","profileXpFraction","seals","sealMeter","sealCell","bag","time","logs"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
+		game.s[key] = simulation.s[key]
+	game.encounter_serial = simulation.encounter_serial
+	for member: Dictionary in heroes:
+		var hp_key: String = game.hp_key(member.hero)
+		if game.s[hp_key] > 0:
+			var maximum: float = game.stats(member.hero).health
+			game.s[hp_key] = maximum if member.level > member.before else minf(game.s[hp_key],maximum)
+	game.log_entry("Офлайн · %d противников" % report.defeated)
+	return report

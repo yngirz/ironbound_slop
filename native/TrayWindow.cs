@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 internal static class TrayWindow
 {
@@ -28,6 +30,30 @@ internal static class TrayWindow
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr window, uint flags);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint direction);
+
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int GetFrameBounds(IntPtr window, uint attribute, out Rect rect, int size);
+
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int GetCloaked(IntPtr window, uint attribute, out int cloaked, int size);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll")]
+    private static extern int CombineRgn(IntPtr destination, IntPtr left, IntPtr right, int mode);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr handle);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
     private static extern int GetWindowLong(IntPtr window, int index);
 
@@ -47,7 +73,7 @@ internal static class TrayWindow
     {
         long handle;
         uint expectedProcess;
-        if (args.Length != 3 ||
+        if (args.Length < 3 || args.Length > 4 ||
             !long.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out handle) ||
             !uint.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out expectedProcess))
             return 2;
@@ -57,6 +83,9 @@ internal static class TrayWindow
         if (!IsWindow(window) || GetWindowThreadProcessId(window, out owner) == 0 ||
             owner != expectedProcess || GetAncestor(window, 2) != window)
             return 3;
+
+        if (args[0] == "observe" && args.Length == 4)
+            return Observe(window, expectedProcess, args[3]);
 
         int style = GetWindowLong(window, ExtendedStyle);
         int trayStyle = (style & ~AppWindow) | ToolWindow;
@@ -84,5 +113,64 @@ internal static class TrayWindow
             ShowWindow(window, ShowWithoutActivation);
         int actual = GetWindowLong(window, ExtendedStyle);
         return (actual & (AppWindow | ToolWindow)) == ToolWindow ? 0 : 5;
+    }
+
+    private static int Observe(IntPtr window, uint process, string path)
+    {
+        string previous = "";
+        uint owner;
+        try
+        {
+            while (GetWindowThreadProcessId(window, out owner) != 0 && owner == process)
+            {
+                string state = IsCovered(window) ? "covered" : "visible";
+                if (state != previous)
+                {
+                    File.WriteAllText(path, state);
+                    previous = state;
+                }
+                Thread.Sleep(400);
+            }
+        }
+        catch (IOException) { return 8; }
+        finally { try { File.Delete(path); } catch (IOException) {} }
+        return 0;
+    }
+
+    private static bool IsCovered(IntPtr window)
+    {
+        if (!IsWindowVisible(window) || IsIconic(window)) return true;
+        Rect game;
+        if (GetFrameBounds(window, 9, out game, 16) != 0 && !GetWindowRect(window, out game)) return false;
+        IntPtr remaining = CreateRectRgn(game.Left, game.Top, game.Right, game.Bottom);
+        if (remaining == IntPtr.Zero) return false;
+        try
+        {
+            // Only subtract visible, opaque windows above the game in the Z order.
+            IntPtr upper = window;
+            for (int i = 0; i < 256; i++)
+            {
+                upper = GetWindow(upper, 3);
+                if (upper == IntPtr.Zero) break;
+                if (!IsWindowVisible(upper) || IsIconic(upper) ||
+                    (GetWindowLong(upper, ExtendedStyle) & (0x00080000 | 0x20 | 0x00200000)) != 0)
+                    continue;
+                int cloaked;
+                if (GetCloaked(upper, 14, out cloaked, 4) != 0 || cloaked != 0) continue;
+                Rect bounds;
+                if (GetFrameBounds(upper, 9, out bounds, 16) != 0) continue;
+                // Inset the frame so rounded corners cannot hide a visible sliver.
+                const int inset = 10;
+                if (bounds.Right-bounds.Left <= 2*inset || bounds.Bottom-bounds.Top <= 2*inset) continue;
+                IntPtr cover = CreateRectRgn(bounds.Left+inset, bounds.Top+inset, bounds.Right-inset, bounds.Bottom-inset);
+                if (cover == IntPtr.Zero) continue;
+                int remainingType = CombineRgn(remaining, remaining, cover, 4);
+                DeleteObject(cover);
+                if (remainingType == 1) return true;
+                if (remainingType == 0) return false;
+            }
+            return false;
+        }
+        finally { DeleteObject(remaining); }
     }
 }

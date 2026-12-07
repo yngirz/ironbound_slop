@@ -1,6 +1,10 @@
 extends Control
 
+const FLAME_SHADER = preload("res://shaders/noon_flame.gdshader")
+const DUO_CELL := Vector2(144,100)
+const DUO_FOOT := Vector2(71,95)
 const C = preload("res://scripts/catalog.gd")
+const Progress = preload("res://scripts/progression.gd")
 const UI = preload("res://scripts/ui_style.gd")
 const KnightAnimation = preload("res://scripts/knight_animation.gd")
 const PriestAnimation = preload("res://scripts/priest_animation.gd")
@@ -32,34 +36,83 @@ const BACKDROP = [Color.WHITE,Color("#c8d6a5"),Color("#c5c6cf"),Color("#f8c699")
 const MOB_ART := [Rect2(10,265,272,175),Rect2(284,220,340,216),Rect2(643,176,232,264),Rect2(933,33,273,407),Rect2(1214,147,309,293),Rect2(8,563,265,366),Rect2(293,706,319,222),Rect2(612,585,299,345),Rect2(892,576,322,357),Rect2(1221,596,308,338)]
 const BOSS_ART := [Rect2(4,119,297,312),Rect2(299,186,314,245),Rect2(609,109,325,323),Rect2(924,82,284,350),Rect2(1209,100,327,336),Rect2(4,564,302,349),Rect2(308,602,271,309),Rect2(580,585,337,324),Rect2(866,599,354,317),Rect2(1225,558,311,359)]
 const ENEMY_COLORS := [Color("#b9f465"),Color("#ff997d"),Color("#9fe9ff"),Color("#9cd8ff"),Color("#e9bb59"),Color("#eac477"),Color("#ff7c57"),Color("#ff8559"),Color("#ff6c5a"),Color("#dea1ff")]
+const MOTION_CELL := Vector2(192,164)
+const MOTION_FOOT := Vector2(96,148)
+const ASSASSIN_MOTION_SCALE := .40
+const STRIKE_POSES := [1,2,2,3,3,5,7]
+const SUPPORT_POSES := [1,4,4,5,5,7,7]
 var game
 var textures := {}
 var visual_time := 0.0
 var travel := 0.0
-var down_age := [-1.0,-1.0,-1.0,-1.0]
-var rise_age := [-1.0,-1.0,-1.0,-1.0]
+var down_age := Progress.filled(C.HERO_IDS.size(),-1.0)
+var rise_age := Progress.filled(C.HERO_IDS.size(),-1.0)
 var priest_height := PRIEST_GROUND
 var known_encounter := -1
-var painted_heroes := [-1.0,-1.0,-1.0,-1.0]
-var painted_enemies := [-1.0,-1.0,-1.0]
-var hero_motion := [false,false,false,false]
-var step_clock := [0.0,0.0,0.0,0.0]
-var step_settle := [0.0,0.0,0.0,0.0]
-var step_destination := [-1.0,-1.0,-1.0,-1.0]
-var step_origin := [0.0,0.0,0.0,0.0]
-var step_age := [0.0,0.0,0.0,0.0]
+var known_game: RefCounted
+var painted_heroes := Progress.filled(C.HERO_IDS.size(),-1.0)
+var painted_enemies := Progress.filled(C.MAX_PACK_SIZE,-1.0)
+var hero_motion := Progress.filled(C.HERO_IDS.size(),false)
+var step_clock := Progress.filled(C.HERO_IDS.size(),0.0)
+var step_settle := Progress.filled(C.HERO_IDS.size(),0.0)
+var step_destination := Progress.filled(C.HERO_IDS.size(),-1.0)
+var step_origin := Progress.filled(C.HERO_IDS.size(),0.0)
+var step_age := Progress.filled(C.HERO_IDS.size(),0.0)
 var assassin_in_shadow := false
-var enemy_motion := [false,false,false]
-var hero_health := [-1.0,-1.0,-1.0,-1.0]
-var hero_health_trail := [-1.0,-1.0,-1.0,-1.0]
-var enemy_health := [-1.0,-1.0,-1.0]
-var enemy_health_trail := [-1.0,-1.0,-1.0]
+var enemy_motion := Progress.filled(C.MAX_PACK_SIZE,false)
+var hero_health := Progress.filled(C.HERO_IDS.size(),-1.0)
+var hero_health_trail := Progress.filled(C.HERO_IDS.size(),-1.0)
+var enemy_health := Progress.filled(C.MAX_PACK_SIZE,-1.0)
+var enemy_health_trail := Progress.filled(C.MAX_PACK_SIZE,-1.0)
+var hero_level_labels: Array[Label] = []
+var speech_layer: Node2D
+var speech_name: Label
+var speech_body: Label
+var speech_bounds := Rect2()
+var show_dialogue := true
+var dialogue_scale := 1.0
+var moments: Array[Dictionary] = []
+var duo_actions := {}
+var flame_rect: ColorRect
+var flame_material: ShaderMaterial
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pet_sprite = Sprite2D.new()
+	pet_sprite.name = "PetVisual"
+	pet_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	pet_sprite.hide()
+	add_child(pet_sprite)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
+	for _hero in C.HERO_IDS:
+		var level := UI.strong(UI.label(self,"",Rect2(),15,Color("#d4f1ff"),HORIZONTAL_ALIGNMENT_CENTER))
+		level.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		level.hide()
+		hero_level_labels.append(level)
+	flame_rect = ColorRect.new()
+	flame_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flame_rect.hide()
+	flame_material = ShaderMaterial.new()
+	flame_material.shader = FLAME_SHADER
+	flame_rect.material = flame_material
+	add_child(flame_rect)
+	speech_layer = Node2D.new()
+	# A sibling of the clipped battlefield, aligned to the same viewport coordinates.
+	get_parent().add_child.call_deferred(speech_layer)
+	speech_layer.z_as_relative = false
+	speech_layer.z_index = 100
+	speech_layer.draw.connect(draw_dialogue)
+	speech_name = UI.strong(UI.label(speech_layer,"",Rect2(),15,UI.GOLD))
+	speech_body = UI.label(speech_layer,"",Rect2(),19,Color("#fff1d2"))
+	for label in [speech_name,speech_body]:
+		label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		label.clip_text = false
+		label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		label.hide()
 	texture("knight_atlas")
+	texture("knight_motion")
+	texture("hero_motion")
 	texture("priest_atlas")
 	for i in range(10):
 		texture("terrain%d" % i)
@@ -67,6 +120,14 @@ func _ready() -> void:
 		texture("bg%d" % i)
 	texture("gunner_atlas")
 	texture("assassin_atlas")
+	texture("succubus_atlas")
+	texture("runemage_atlas")
+	texture("lina_atlas")
+	texture("klin_atlas")
+	texture("archer_atlas")
+	texture("swordsman_atlas")
+	texture("new_duo_down_atlas")
+	texture("hero_down_atlas")
 	texture("biomes")
 	texture("enemy_atlas")
 	texture("boss_atlas")
@@ -75,28 +136,40 @@ func _ready() -> void:
 
 func texture(file: String) -> Texture2D:
 	if not textures.has(file):
-		textures[file] = load("res://assets/" + file + ".png")
+		var is_vector := file in C.ASSASSIN_ICONS or file in [
+			"runemage_guard","runemage_hunt","runemage_blood","succubus_whip","succubus_heart"]
+		var suffix := ".svg" if is_vector else ".png"
+		textures[file] = load("res://assets/" + file + suffix)
 	return textures[file]
 
 func _process(delta: float) -> void:
 	if game == null or get_window().mode == Window.MODE_MINIMIZED or not is_visible_in_tree():
 		return
-	if known_encounter != game.encounter_serial:
-		known_encounter = game.encounter_serial
-		painted_enemies.fill(-1.0)
-		enemy_health.fill(-1.0)
-		enemy_health_trail.fill(-1.0)
+	sync_visual_encounter()
 	if not game.s.paused:
 		visual_time += delta
-		if game.s.enemy == null and game.s.rest <= 0 and not game.s.done:
-			travel = fposmod(travel+delta*47,192.0*400.0)
+		if is_marching():
+			# One complete cycle for all three horizontal parallax speeds.
+			travel = fposmod(travel+delta*47*game.movement_multiplier(),192000.0)
 		for key in game.effects:
 			game.effects[key] = maxf(0,game.effects[key]-delta)
 		for hero in range(C.HERO_IDS.size()):
 			update_pose_clock(hero,delta)
 		update_positions(delta)
+		update_pet_visual(delta)
+		update_duo_actions(delta)
+		advance_moments(delta)
 		update_health_tracks(delta)
+	update_flame()
 	queue_redraw()
+	if speech_layer.is_inside_tree():
+		speech_layer.global_position = global_position
+		speech_layer.scale = Vector2.ONE*dialogue_scale
+		speech_layer.queue_redraw()
+
+func _exit_tree() -> void:
+	if is_instance_valid(speech_layer):
+		speech_layer.queue_free()
 
 func update_pose_clock(hero: int, delta: float) -> void:
 	if not game.active(hero):
@@ -116,7 +189,7 @@ func update_positions(delta: float) -> void:
 	var hovering: bool = game.active(C.PRIEST) and game.s.priestHP > 0
 	var hover_height := PRIEST_HOVER if hovering else PRIEST_GROUND
 	priest_height = move_toward(priest_height,hover_height,24.0*delta)
-	var marching: bool = game.s.enemy == null and game.s.rest <= 0 and not game.s.done
+	var marching := is_marching()
 	var shadow_now: bool = game.ignores_hero(C.ASSASSIN)
 	var shadow_changed: bool = assassin_in_shadow != shadow_now and game.effects.assassin_shadow > 0
 	assassin_in_shadow = shadow_now
@@ -133,21 +206,25 @@ func update_positions(delta: float) -> void:
 		if previous < 0:
 			previous = target
 		var striking: bool = hero == C.KNIGHT and game.effects.swing > 0
-		if striking and game.s.enemy == null:
+		if game.s.enemy == null and (striking or not marching):
 			target = previous
 		if hero == C.ASSASSIN and shadow_changed:
 			previous = target
 			step_destination[hero] = -1.0
 		var gap := absf(previous-target)
-		var distance: float = game.HERO_MOVE_SPEEDS[hero]*1.55*delta
+		var distance: float = game.hero_move_speed(hero)*1.55*delta
 		if hero == C.PRIEST:
-			distance = minf(PRIEST_GLIDE_SPEED,gap*12.0)*delta
-		if hero == C.GUNNER or hero == C.ASSASSIN:
+			distance = minf(PRIEST_GLIDE_SPEED*game.movement_multiplier(),gap*12.0)*delta
+		if hero >= C.GUNNER or (hero == C.KNIGHT and not marching):
 			painted_heroes[hero] = update_weapon_position(hero,previous,target,marching,delta)
 			continue
-		hero_motion[hero] = gap > .5
-		if striking and game.hero_in_range(hero):
-			distance = maxf(distance,gap-3.0)
+		var moving := gap > .5
+		if hero == C.PRIEST:
+			if hero_motion[hero] and not moving:
+				step_settle[hero] = .11
+			else:
+				step_settle[hero] = maxf(0.0,step_settle[hero]-delta)
+		hero_motion[hero] = moving
 		painted_heroes[hero] = move_toward(previous,target,distance)
 	for enemy: Dictionary in game.s.enemies:
 		var slot: int = enemy.ordinal
@@ -158,13 +235,24 @@ func update_positions(delta: float) -> void:
 		enemy_motion[slot] = absf(previous-target) > .5
 		painted_enemies[slot] = move_toward(previous,target,game.ENEMY_MOVE_SPEED*1.6*delta)
 
+func is_marching() -> bool:
+	if game.s.starterPending or game.hero_channeling(C.NOON) or game.hero_channeling(C.SAMURAI) or game.s.enemy != null or game.s.rest > 0 or game.s.done or (game.s.stage == 9 and not game.s.abyss):
+		return false
+	for moment in moments:
+		if moment.kind == "enemy_hit" and moment.fatal and moment.age < moment.delay:
+			return false
+	for moment: Dictionary in game.presentation_events:
+		if moment.kind == "enemy_hit" and moment.fatal and moment.encounter == game.encounter_serial and game.s.time-moment.time <= .30:
+			return false
+	return true
+
 func update_weapon_position(hero: int, previous: float, target: float, marching: bool, delta: float) -> float:
 	var gap := absf(previous-target)
 	var position := target
 	if marching or game.s.enemy == null:
 		step_destination[hero] = -1.0
 		if gap >= .25:
-			var limit: float = game.HERO_MOVE_SPEEDS[hero]*1.55*delta
+			var limit: float = game.hero_move_speed(hero)*1.55*delta
 			position = move_toward(previous,target,minf(limit,gap*(1.0-exp(-24.0*delta))))
 	else:
 		# Interpolate across one combat tick so sequential position samples form a continuous run.
@@ -177,7 +265,8 @@ func update_weapon_position(hero: int, previous: float, target: float, marching:
 	var moved := absf(position-previous)
 	var was_running: bool = hero_motion[hero]
 	var following_sample: bool = game.s.enemy != null and was_running and step_age[hero] <= game.STEP+.025
-	var running: bool = game.s[game.hp_key(hero)] > 0 and (marching or gap >= 4.0 or following_sample)
+	var threshold := 1.4 if was_running else 3.2
+	var running: bool = game.s[game.hp_key(hero)] > 0 and (marching or gap >= threshold or following_sample)
 	hero_motion[hero] = running
 	if running:
 		var phase_delta := delta if marching else minf(delta*1.65,moved*.020)
@@ -200,10 +289,73 @@ func enemy_x(enemy: Dictionary) -> float:
 
 func update_health_tracks(delta: float) -> void:
 	for hero in range(C.HERO_IDS.size()):
+		if not game.active(hero):
+			hero_health[hero] = -1.0
+			hero_health_trail[hero] = -1.0
+			continue
 		var target := clampf(game.s[game.hp_key(hero)]/game.stats(hero).health,0,1)
 		ease_health(hero_health,hero_health_trail,hero,target,delta)
 	for enemy in game.s.enemies:
-		ease_health(enemy_health,enemy_health_trail,enemy.ordinal,clampf(enemy.hp/enemy.max,0,1),delta)
+		var health: float = enemy.hp
+		for moment in moments:
+			if moment.kind == "enemy_hit" and moment.enemy.ordinal == enemy.ordinal and moment.age < moment.delay:
+				health += moment.damage
+		ease_health(enemy_health,enemy_health_trail,enemy.ordinal,clampf(health/enemy.max,0,1),delta)
+
+func sync_visual_encounter() -> void:
+	if known_game != game or known_encounter != game.encounter_serial:
+		known_game = game
+		known_encounter = game.encounter_serial
+		moments.clear()
+		painted_enemies.fill(-1.0)
+		enemy_health.fill(-1.0)
+		enemy_health_trail.fill(-1.0)
+
+func advance_moments(delta: float) -> void:
+	sync_visual_encounter()
+	for index in range(moments.size()-1,-1,-1):
+		var moment := moments[index]
+		moment.age += delta
+		if moment.age > moment.delay+.34:
+			moments.remove_at(index)
+	for moment: Dictionary in game.presentation_events:
+		if moment.encounter != known_encounter or game.s.time-moment.time > .30:
+			continue
+		moment.age = 0.0
+		moment.delay = 0.0
+		if moment.kind == "enemy_hit":
+			var source: int = moment.from
+			var enemy: Dictionary = moment.enemy
+			moment.contact = Vector2(enemy_x(enemy),70 if enemy.b else 77)
+			if source in [C.GUNNER,C.ARCHER]:
+				var tip := Vector2(13,68) if source == C.ARCHER else gunner_muzzle(moment.attack)
+				moment.origin = tip+Vector2(hero_x(source),0)
+				var speed := 470.0 if source == C.ARCHER else 850.0
+				moment.delay = clampf(moment.origin.distance_to(moment.contact)/speed,.08,.28)
+				if source == C.ARCHER:
+					moment.delay += .065
+			elif source == C.KNIGHT:
+				moment.delay = .095 if moment.attack == KnightAnimation.BASH else .185
+		moments.append(moment)
+	game.presentation_events.clear()
+
+func hero_recoil(hero: int) -> float:
+	for index in range(moments.size()-1,-1,-1):
+		var moment := moments[index]
+		if moment.get("hero",-1) == hero and moment.kind in ["hero_hit","dodge"]:
+			var age := clampf(moment.age/.20,0,1)
+			var distance := 6.5 if moment.kind == "dodge" or moment.get("heavy",false) else 2.8
+			return -distance*sin(PI*sqrt(age))
+	return 0.0
+
+func enemy_recoil(slot: int) -> float:
+	for index in range(moments.size()-1,-1,-1):
+		var moment := moments[index]
+		if moment.kind != "enemy_hit" or int(moment.enemy.ordinal) != slot or moment.age < moment.delay:
+			continue
+		var age := clampf((moment.age-moment.delay)/.18,0,1)
+		return (5.0 if moment.heavy else 2.4)*sin(PI*sqrt(age))
+	return 0.0
 
 func ease_health(front: Array, trail: Array, slot: int, target: float, delta: float) -> void:
 	if front[slot] < 0:
@@ -235,60 +387,642 @@ func bar(x: float,y: float,ratio: float,trail: float,width: float,tint: Color,of
 		if right > left:
 			draw_rect(Rect2(x+left,y,right-left,3),Color(tint.lightened(.70),.25*(1-absf(step)/10)))
 
+const PET_ATLASES := [preload("res://assets/pet_0_generated.png"),preload("res://assets/pet_1_generated.png"),preload("res://assets/pet_2_generated.png")]
+const PET_CELLS := [40,48,40]
+const PET_ALIGNED := [preload("res://assets/pet_0_aligned.png"),null,preload("res://assets/pet_2_aligned.png")]
+const PET_SWORD := preload("res://assets/pet_sword_detailed.png")
+var pet_sprite: Sprite2D
+const PET_IDLE := [[0,1,2,3,4,5,6,5,4,3,2,1],[0,1,2,3,2,1],[0,1,2,3,11,10]]
+const PET_ATTACK := [[7,8,9,10,11],[4,5,6,7,8,9,10,11],[4,5,6,7,8,9,10,11]]
+var pet_visual_x := -1.0
+var pet_visual_id := -1
+var pet_visual_clock := 0.0
+var pet_attack_clock := 10.0
+var pet_attack_start := -1.0
+var pet_attack_fx := {}
+var pet_visual_y := 56.0
+
+func update_pet_visual(delta: float) -> void:
+	var pet: int = game.pet_active()
+	var living: Array = game.living_party()
+	if pet < 0 or living.is_empty() or game.s.rest > 0:
+		pet_visual_x = -1.0
+		pet_visual_id = -1
+		pet_attack_fx.clear()
+		pet_attack_start = -1.0
+		return
+	var rear := 320.0
+	for hero: int in living:
+		rear = minf(rear,hero_x(hero))
+	var target := clampf(rear-21.0,14.0,302.0)
+	if pet != pet_visual_id or pet_visual_x < 0.0:
+		pet_visual_x = target
+		pet_visual_id = pet
+		pet_attack_start = -1.0
+		pet_attack_fx.clear()
+		pet_visual_clock = 0.0
+	pet_visual_x = lerpf(pet_visual_x,target,1.0-exp(-9.0*delta))
+	pet_visual_clock += delta
+	pet_visual_y = 56.0+sin(pet_visual_clock*2.7)*3.1
+	var fx: Dictionary = game.pet_fx
+	if not fx.is_empty() and int(fx.pet) == pet and not is_equal_approx(float(fx.start),pet_attack_start):
+		pet_attack_start = float(fx.start)
+		pet_attack_clock = 0.0
+		pet_attack_fx = fx.duplicate()
+		pet_attack_fx.from = pet_visual_x
+	else:
+		pet_attack_clock += delta
+	if pet_attack_clock > 1.0:
+		pet_attack_fx.clear()
+
+func draw_pet() -> void:
+	if is_instance_valid(pet_sprite):
+		pet_sprite.hide()
+	var pet: int = game.pet_active()
+	var living: Array = game.living_party()
+	if pet < 0 or living.is_empty() or game.s.rest > 0:
+		return
+	var rear := 320.0
+	for hero: int in living:
+		rear = minf(rear,hero_x(hero))
+	var px := pet_visual_x if pet_visual_x >= 0.0 and pet_visual_id == pet else clampf(rear-21.0,14.0,302.0)
+	var center := Vector2(px,pet_visual_y)
+	var fx: Dictionary = pet_attack_fx
+	var age := pet_attack_clock
+	var delay := .3
+	var destination := Vector2.ZERO
+	if not fx.is_empty() and int(fx.pet) == pet:
+		delay = float(fx.delay)
+		destination = Vector2(float(fx.to),73.0)
+	var attacking := not fx.is_empty() and age >= 0.0 and age < delay+.32
+	# A rigid sword never swaps drawn frames: its position and rotation are continuous.
+	# Bat and wisp use aligned body anchors plus gentle, continuous deformation.
+	var angle := sin(pet_visual_clock*1.7)*.035
+	var art_size := Vector2(26,60) if pet == 1 else Vector2(38,38)
+	var frame := 0
+	if pet == 1:
+		if attacking:
+			var fraction := clampf(age/(delay+.32),0.0,1.0)
+			var travel_weight := sin(fraction*PI)
+			center = center.lerp(destination-Vector2(7,15),travel_weight)
+			angle += sin(fraction*TAU)*.75*travel_weight
+	else:
+		var cycle := pet_visual_clock*(9.0 if pet == 0 else 6.0)
+		var sequence: Array = PET_IDLE[pet]
+		# No attack-frame projectile duplication or irregular body shifts.
+		frame = sequence[posmod(floori(cycle),sequence.size())]
+		if attacking and pet == 0:
+			frame = 7 if age < delay else frame
+		var breath := sin(pet_visual_clock*(8.0 if pet == 0 else 4.0))
+		art_size *= Vector2(1.0+.035*breath,1.0-.025*breath)
+		if attacking:
+			var pulse := sin(clampf(age/(delay+.32),0.0,1.0)*PI)
+			art_size *= 1.0+.065*pulse
+	var zoom := size/Vector2(320,120)
+	if not is_instance_valid(pet_sprite):
+		return
+	pet_sprite.visible = true
+	pet_sprite.position = center*zoom
+	pet_sprite.rotation = angle
+	if pet == 1:
+		pet_sprite.texture = PET_SWORD
+		pet_sprite.region_enabled = false
+		pet_sprite.scale = art_size*zoom/PET_SWORD.get_size()
+	else:
+		pet_sprite.texture = PET_ALIGNED[pet]
+		pet_sprite.region_enabled = true
+		pet_sprite.region_rect = Rect2(frame*64,0,64,64)
+		pet_sprite.scale = art_size*zoom/Vector2(40,40)
+	if attacking:
+		var color: Color = game.PET_COLORS[pet]
+		if pet != 1 and age < delay:
+			var origin := Vector2(float(fx.from),55.0)
+			var t := clampf(age/delay,0.0,1.0)
+			var point := origin.lerp(destination,t)+Vector2(0,-sin(t*PI)*9)
+			for i in range(4):
+				var trail := point.lerp(origin,i*.045)
+				draw_circle(trail,3.8-i*.65,Color(color,.20+(3-i)*.12))
+			draw_circle(point,2.7,color)
+			draw_circle(point-Vector2(1,1),1.2,Color("#edfff4"))
+		elif age >= delay:
+			var t := clampf((age-delay)/.32,0.0,1.0)
+			if pet == 1:
+				draw_arc(destination,9+10*t,-1.7,1.2,15,Color(color,1.0-t),2,true)
+			else:
+				draw_arc(destination,3+12*t,0,TAU,16,Color(color,.85*(1.0-t)),1.5,true)
+				for i in range(6):
+					var point := destination+Vector2.from_angle(i*TAU/6)*(3+12*t)
+					draw_circle(point,1.4,Color(color,1.0-t))
+
 func _draw() -> void:
 	if game == null:
 		return
 	var zoom := size / Vector2(320,120)
 	draw_set_transform(Vector2.ZERO,0,zoom)
 	var state: Dictionary = game.s
-	var z := int(state.stage)
-	var walking: bool = state.enemy == null and state.rest <= 0 and not state.done
+	var z := 9 if state.abyss else int(state.stage)
+	var walking := is_marching()
 	draw_rect(Rect2(0,0,320,120),Color("#221d2e"))
 	# All drawing uses the original 320×120 battlefield coordinates.
 	if z < 2:
 		tiled_world("bg0",travel*.27,-48,192,BACKDROP[z],zoom)
-		tiled_world("terrain0",travel*1.6,86,48,Color.WHITE,zoom)
+		draw_ground(Rect2(0,0,768,96),travel*1.6)
 	else:
 		draw_biome(z)
 	var fight: Dictionary = game.effects
 	var lineup: Array = state.partySlots
+	for hero in range(hero_level_labels.size()):
+		hero_level_labels[hero].visible = hero in lineup
 	if state.enemy != null:
 		draw_enemy(state)
-	elif fight.death > 0:
-		sparks(Vector2(220,70),1-fight.death/.7,Color("#f9d174"),12)
+	draw_fading_enemies()
+	draw_pet()
+	draw_synergy_field()
+	if not game.charmed.is_empty():
+		draw_charmed(game.charmed)
 	for slot in range(C.PARTY_LIMIT):
 		var hero: int = lineup[slot]
 		if hero < 0:
 			continue
-		var x := hero_x(hero)
+		var x := hero_x(hero)+hero_recoil(hero)
 		var knocked_out: bool = state[game.hp_key(hero)] <= 0
 		var tint := Color("#8b8295aa") if knocked_out else Color.WHITE
 		var moving: bool = (walking or hero_motion[hero]) and not knocked_out
 		match hero:
 			C.KNIGHT: draw_knight(state,fight,x,moving,tint)
 			C.PRIEST: draw_priest(state,fight,x,moving,tint)
-			C.GUNNER: draw_gunner(state,fight,x,visual_target(C.GUNNER),hero_motion[hero],tint)
+			C.GUNNER: draw_gunner(state,fight,x,hero_motion[hero],tint)
 			C.ASSASSIN: draw_assassin(fight,x,hero_motion[hero],tint)
+			C.SUCCUBUS,C.RUNEMAGE,C.LINA,C.KLIN,C.ARCHER,C.SWORDSMAN: draw_new_hero(hero,x,moving,knocked_out,tint)
+			C.NOON,C.SAMURAI: draw_noon_or_ren(hero,x,moving,knocked_out,tint)
+	var linked: Array = game.lina_link_members()
+	if linked.size() > 1:
+		var tint := Color("#ffd68c")
+		tint.a = clampf(game.lina_link_time*2.0,0.0,1.0)*.82
+		var origin := Vector2(hero_x(C.LINA),68)
+		for ally: int in linked:
+			if ally == C.LINA:
+				continue
+			var target := Vector2(hero_x(ally),68)
+			var thread := PackedVector2Array()
+			for i in range(13):
+				var t := i/12.0
+				thread.append(origin.lerp(target,t)+Vector2(0,-sin(t*PI)*12))
+			draw_polyline(thread,Color(tint,tint.a*.28),3,true)
+			draw_polyline(thread,tint,1,true)
+			draw_circle(thread[4+int(game.s.time*8)%8],1.6,tint,true,-1,true)
 	for slot in range(C.PARTY_LIMIT):
 		var hero: int = lineup[slot]
 		if hero >= 0:
 			draw_hero_bar(hero,slot,lineup)
+			if state[game.hp_key(hero)] > 0:
+				draw_status_icons(hero_statuses(hero,state),hero_x(hero),102+slot%2*8)
 	var caster: int = game.party_position(C.PRIEST)
 	if caster >= 0 and state.priestHP > 0 and state.cast > 0:
 		draw_spell(state,hero_x(C.PRIEST),visual_target(C.PRIEST))
 	draw_hero_aura(game.heal_fx_target,fight.heal,.82,Color("#6dff89"))
 	draw_hero_aura(state.blessTarget,fight.blessing,.70,Color("#ffab3a"))
 	draw_hero_aura(C.ASSASSIN,fight.assassin_dodge,.6,Color("#be93ee"))
-	draw_hero_aura(C.ASSASSIN,fight.assassin_evade,.58,Color("#e6cdf8"))
+	draw_combat_moments()
+	for foe: Dictionary in state.enemies:
+		var x := enemy_x(foe)
+		if x > -14.0 and x < 334.0:
+			draw_status_icons(enemy_statuses(foe),x,102+int(foe.ordinal)%2*8)
+	if not game.charmed.is_empty():
+		draw_status_icons([["succubus_heart",game.charmed.time],["succubus_whip",game.charmed.buff]],game.charmed.x,110)
+
+func draw_synergy_field() -> void:
+	if game.active_synergies().is_empty():
+		return
+	var members: Array = game.s.partySlots.slice(0,game.party_capacity()).filter(func(hero): return game.available(hero))
+	if members.size() < 2:
+		return
+	var positions: Array[float] = []
+	for hero: int in members:
+		positions.append(hero_x(hero))
+	positions.sort()
+	var pulse := .5+.5*sin(visual_time*2.6)
+	var haze := C.SYNERGY_COLOR
+	haze.a = .12+.10*pulse
+	var beam := C.SYNERGY_COLOR
+	beam.a = .42+.30*pulse
+	draw_line(Vector2(positions[0],96),Vector2(positions[-1],96),haze,5.0,true)
+	draw_line(Vector2(positions[0],96),Vector2(positions[-1],96),beam,1.25,true)
+	for x: float in positions:
+		draw_arc(Vector2(x,96),5.0+1.5*pulse,0.0,TAU,18,beam,1.2,true)
+		draw_circle(Vector2(x,96),1.4,Color("#ffd09a"))
+
+func hero_statuses(hero: int, state: Dictionary) -> Array:
+	var result := []
+	if hero == C.KNIGHT:
+		result.append(["newtalent7",state.ward])
+	if state.blessTarget == hero:
+		result.append(["newtalent11",state.bless])
+	if hero == C.ASSASSIN:
+		result.append_array([["assassin_dodge",state.dodgeBuff],["assassin_backstab",state.shadowTime]])
+	if game.rune_guard.get("hero",-1) == hero:
+		result.append(["runemage_guard",game.rune_guard.time])
+	if hero in game.lina_link_members():
+		result.append(["lina_thread",game.lina_link_time])
+	if game.lina_echo.get("hero",-1) == hero:
+		result.append(["lina_echo",game.lina_echo.time])
+	if hero == C.KLIN:
+		if game.klin_shield() > 0.0:
+			result.append(["klin_field",99.0])
+		result.append_array([["klin_projector",state.klinGuard],["klin_frame",state.klinReboot]])
+	if hero == C.SWORDSMAN:
+		result.append(["swordsman_guard",game.sword_guard])
+	if hero == C.NOON:
+		result.append(["noon_rage",game.noon_rage])
+	return result
+
+func enemy_statuses(enemy: Dictionary) -> Array:
+	var result := [["newtalent5",enemy.stun],["succubus_whip",enemy.get("whip_mark",0.0)],
+		["samurai_bleed",enemy.get("bleed_time",0.0),enemy.get("bleed_stacks",0)],["noon_ball",enemy.get("burn_time",0.0)]]
+	for mark in [[game.hunt_mark,"runemage_hunt"],[game.blood_mark,"runemage_blood"],[game.lina_slow,"lina_knot"]]:
+		if mark[0].get("target",-1) == enemy.ordinal:
+			result.append([mark[1],mark[0].time])
+	return result
+
+func draw_status_icons(effects: Array, x: float, y: float) -> void:
+	var visible_effects := effects.filter(func(entry): return entry[1] > 0.0)
+	var left := clampf(x-visible_effects.size()*4.5,2.0,318.0-visible_effects.size()*9)
+	for entry: Array in visible_effects:
+		var fade := 1.0 if entry[1] > 1.5 else .65+.35*cos(visual_time*TAU*2.0)
+		var rect := Rect2(roundf(left),y,8,8)
+		draw_rect(rect,Color(Color("#1b1122"),fade))
+		draw_rect(rect,Color(Color("#baa378"),fade*.88),false,.7)
+		var art := texture(entry[0])
+		if art:
+			draw_texture_rect(art,rect.grow(-.8),false,Color(1,1,1,fade))
+		if entry.size() > 2 and int(entry[2]) > 1:
+			draw_rect(Rect2(rect.end.x-3,rect.end.y-2,2,1.3),Color(Color("#ff8bad"),fade))
+		left += 9.0
+
+func draw_dialogue() -> void:
+	var speech: Dictionary = game.dialogue.line
+	if not show_dialogue or speech.is_empty() or not game.active(speech.hero) or game.living_party().size() < 2:
+		speech_name.hide()
+		speech_body.hide()
+		speech_bounds = Rect2()
+		return
+	var scale := size/Vector2(320,120)/dialogue_scale
+	var view_size := get_viewport_rect().size/dialogue_scale
+	var layer_origin := global_position/dialogue_scale
+	var font := speech_body.get_theme_font("font")
+	var name_text: String = C.SHORT[speech.hero]
+	var max_width := minf(305.0,view_size.x-42.0)
+	var text_width := clampf(font.get_string_size(speech.text,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x,126.0,max_width)
+	speech_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	speech_body.text = speech.text
+	speech_body.size = Vector2(text_width,0)
+	var width := ceilf(text_width)+24.0
+	var height := 34.0+speech_body.get_minimum_size().y
+	var speaker := roundf(hero_x(speech.hero)*scale.x)
+	var x := roundf(clampf(speaker-width*.5,5-layer_origin.x,view_size.x-layer_origin.x-width-5))
+	var y := maxf(7-layer_origin.y,52.0*scale.y-height)
+	speech_bounds = Rect2(x,y,width,height)
+	var border := Color("#d6aa68")
+	var fill := Color("#251a29")
+	var tail := clampf(speaker,x+15,x+width-15)
+	speech_layer.draw_rect(speech_bounds.grow(3),Color("#100b16aa"))
+	speech_layer.draw_rect(speech_bounds,border)
+	speech_layer.draw_rect(speech_bounds.grow(-2.0),fill)
+	var base := y+height
+	speech_layer.draw_colored_polygon(PackedVector2Array([Vector2(tail-8,base-2),Vector2(tail+8,base-2),Vector2(tail,base+9)]),border)
+	speech_layer.draw_colored_polygon(PackedVector2Array([Vector2(tail-5,base-3),Vector2(tail+5,base-3),Vector2(tail,base+5)]),fill)
+	speech_layer.draw_rect(Rect2(x+3,y+3,4,4),Color("#fff0b0"))
+	speech_name.position = Vector2(x+12,y+5)
+	speech_name.text = name_text
+	speech_name.add_theme_color_override("font_color",C.HERO_COLORS[speech.hero].lightened(.4))
+	speech_body.position = Vector2(x+12,y+25)
+	speech_name.show()
+	speech_body.show()
+
+func update_duo_actions(delta: float) -> void:
+	for hero in [C.NOON,C.SAMURAI]:
+		var action: Dictionary = game.new_action.get(hero,{})
+		if action.is_empty():
+			duo_actions.erase(hero)
+			continue
+		var elapsed := float(action.duration)-float(action.time)
+		if duo_actions.get(hero,{}).get("serial",-1) != action.serial:
+			duo_actions[hero] = {"serial":action.serial,"elapsed":elapsed}
+		else:
+			var previous: float = duo_actions[hero].elapsed
+			duo_actions[hero].elapsed = minf(previous+delta,elapsed+game.STEP)
+
+func action_age(hero: int, action: Dictionary) -> float:
+	return duo_actions.get(hero,{}).get("elapsed",float(action.duration)-float(action.time))
+
+func update_flame() -> void:
+	var action: Dictionary = game.new_action.get(C.NOON,{})
+	var firing: bool = game.active(C.NOON) and game.s.noonHP > 0 and action.get("kind",-1) == 30
+	flame_rect.visible = firing
+	if not firing:
+		return
+	var t := action_age(C.NOON,action)
+	var ignition := smoothstep(C.NOON_BEAM_WINDUP,C.NOON_BEAM_WINDUP+.12,t)
+	var strength := ignition*(1.0-smoothstep(C.NOON_BEAM_DURATION-.17,C.NOON_BEAM_DURATION,t))
+	var scale := size/Vector2(320,120)
+	var start := clampf(float(action.x)+19.0,0.0,319.0)
+	flame_rect.position = Vector2(start,45.0)*scale
+	flame_rect.size = Vector2(maxf(1,320-start),48.0)*scale
+	flame_material.set_shader_parameter("strength",strength)
+	flame_material.set_shader_parameter("phase",t)
+
+func draw_noon_or_ren(hero: int, x: float, walking: bool, down: bool, tint: Color) -> void:
+	var action: Dictionary = game.new_action.get(hero,{})
+	var t := 0.0 if action.is_empty() else action_age(hero,action)
+	var kind: int = action.get("kind",-1)
+	if down:
+		draw_new_pose(hero,x,100.0,8,tint)
+		return
+	if hero == C.SAMURAI and kind == 34:
+		draw_ren_dash(float(action.x),t,tint)
+		return
+	if hero == C.NOON and game.noon_rage > 0:
+		draw_noon_rage(x,false)
+		tint = tint.lerp(Color("#ffb47a"),.28)
+	if walking and (action.is_empty() or kind == -1):
+		var cycle := fposmod(step_clock[hero]*9.0,4.0)
+		var frame := floori(cycle)
+		var blend := smoothstep(.62,1.0,cycle-frame)*.6
+		var foot := 100.0-.65*sin(cycle*PI)
+		draw_new_pose(hero,x,foot,1+frame,Color(tint,tint.a*(1.0-blend)))
+		if blend > .005:
+			draw_new_pose(hero,x,foot,1+(frame+1)%4,Color(tint,tint.a*blend))
+	elif action.is_empty():
+		draw_new_pose(hero,x,100.0-.45*sin(visual_time*4.5),0,tint)
+	elif hero == C.SAMURAI and kind == 33:
+		var destination := clampf(float(action.x)-4.0,2.0,317.0)
+		var jump := sin(PI*clampf(t/.29,0.0,1.0))
+		var anchor := lerpf(x,destination,jump)
+		draw_duo_fx(7,Vector2(lerpf(x,anchor,.64),78),Vector2(maxf(24,absf(anchor-x)*1.3),16),.56*jump)
+		draw_new_pose(hero,anchor,100.0-7.0*jump,6,Color(tint,1.0-.80*jump))
+		draw_duo_fx(4,Vector2(destination,76),Vector2(46,27),.72*jump)
+	else:
+		var pose := 5 if t < .13 else (6 if kind == 30 or t < .30 else 7)
+		var foot := 100.0
+		var shooting := hero == C.NOON and kind in [31,-1]
+		if kind == 30:
+			foot += 1.2*smoothstep(0.0,.22,t)
+			draw_duo_fx(0,Vector2(float(action.x)+23.0,69),Vector2(35,34),.75*smoothstep(.04,.25,t))
+		if shooting:
+			var reach := smoothstep(0.0,.15,t)*(1.0-smoothstep(.32,.54,t))
+			draw_new_pose(hero,x+reach*2.2,foot,0,Color(tint,tint.a*(1.0-reach)))
+			draw_new_pose(hero,x+reach*2.2,foot,7,Color(tint,tint.a*reach))
+		elif hero == C.NOON and kind == 32:
+			draw_new_pose(hero,x,foot,7,tint)
+		else:
+			draw_new_pose(hero,x,foot,pose,tint)
+		if shooting and t <= .34:
+			var start := Vector2(x+17,68)
+			var shot: Dictionary = game.noon_fireball
+			var target_x := float(action.x)
+			if shot.has("x"):
+				target_x = shot.x
+			elif not shot.is_empty() and shot.target in game.s.enemies:
+				target_x = enemy_x(shot.target)
+			var target := Vector2(target_x,74)
+			var flight := clampf((t-.05)/.25,0,1)
+			var tip := start.lerp(target,flight)-Vector2(0,5*sin(PI*flight))
+			var span := 35.0 if kind == 31 else 24.0
+			draw_duo_fx(0,tip-Vector2(5,0),Vector2(span,span*.58),.92*smoothstep(.03,.07,t)*(1-smoothstep(.29,.34,t)))
+	if hero == C.NOON and game.noon_rage > 0:
+		draw_noon_rage(x,true)
+
+func draw_noon_rage(x: float, foreground: bool) -> void:
+	var pulse := .82+.12*sin(visual_time*10.0)
+	var life := clampf(game.noon_rage*3.0,0.0,1.0)
+	if not foreground:
+		draw_duo_fx(2,Vector2(x-2,73+sin(visual_time*8.0)),Vector2(61,74),pulse*life)
+		return
+	for i in range(7):
+		var phase := fposmod(visual_time*(.75+i*.06)+i*.21,1.0)
+		var offset := sin(i*4.6+phase*2.7)*21.0
+		var point := Vector2(x+offset,100-phase*57.0)
+		var opacity := sin(PI*phase)*.72*life
+		draw_duo_fx(3,point,Vector2(10+5*phase,17+12*phase),opacity)
+	draw_arc(Vector2(x,96),17.0,0,PI,18,Color("#ff9a39",.62*life),1.5,true)
+
+func draw_ren_dash(origin: float, t: float, tint: Color) -> void:
+	var travel := clampf((t-C.REN_DASH_WINDUP)/C.REN_DASH_TRAVEL,0,1)
+	var end := C.REN_DASH_EDGE
+	var across := smoothstep(0.0,1.0,travel)
+	var x := lerpf(origin,end,across)
+	var after := maxf(0,t-C.REN_DASH_WINDUP-C.REN_DASH_TRAVEL)
+	if travel <= 0.0:
+		draw_new_pose(C.SAMURAI,origin,100.0,5,tint)
+		draw_duo_fx(4,Vector2(origin+14,88),Vector2(38,23),.50*smoothstep(.10,.30,t))
+		return
+	var wake := 1.0-smoothstep(.05,.37,after)
+	for i in range(7):
+		var mark := float(i+1)/7.0
+		var lit := smoothstep(mark-.16,mark,across)
+		var center := Vector2(lerpf(origin,end,mark)-7,77.0+sin(i*2.1)*6)
+		draw_duo_fx(4 if i%2 == 0 else 5,center,Vector2(45,34),lit*wake*.78)
+	draw_duo_fx(7,Vector2((origin+x)*.5,83),Vector2(maxf(18,x-origin),17),.64*wake)
+	if travel < 1:
+		for i in range(1,4):
+			var echo := smoothstep(0.0,1.0,clampf(travel-i*.11,0,1))
+			draw_new_pose(C.SAMURAI,lerpf(origin,end,echo),100.0,6,Color("#6cc9ff",.22/float(i)))
+		draw_new_pose(C.SAMURAI,x,99.0,6,tint)
+	else:
+		draw_duo_fx(6,Vector2(end-9,76),Vector2(38,62),wake)
+		var comeback := smoothstep(.035,.19,after)
+		draw_duo_fx(6,Vector2(origin,76),Vector2(40,64),sin(comeback*PI)*.88)
+		draw_new_pose(C.SAMURAI,origin,100.0,7,Color(tint,tint.a*comeback))
+
+func draw_duo_fx(index: int, center: Vector2, dimensions: Vector2, alpha: float) -> void:
+	if alpha <= .01:
+		return
+	var atlas := texture("duo_combat_effects")
+	var cell := atlas.get_size()/Vector2(4,2)
+	var region := Rect2(Vector2(index%4,floori(index/4.0))*cell,cell)
+	draw_texture_rect_region(atlas,Rect2(center-dimensions*.5,dimensions),region,Color(1,1,1,alpha))
+
+func draw_new_pose(hero: int, x: float, foot: float, pose: int, tint: Color) -> void:
+	var atlas := texture(C.HERO_IDS[hero]+"_motion52")
+	var scale := .75
+	draw_texture_rect_region(atlas,Rect2(Vector2(roundf(x-DUO_FOOT.x*scale),roundf(foot-DUO_FOOT.y*scale)),DUO_CELL*scale),
+		Rect2(Vector2(pose*DUO_CELL.x,0),DUO_CELL),tint)
+
+func draw_new_hero(hero: int, x: float, walking: bool, down: bool, tint: Color) -> void:
+	var action: Dictionary = game.new_action.get(hero,{})
+	var age := clampf(1-float(action.get("time",0.0))/.54,0,1)
+	var kind: int = action.get("kind",-1)
+	var frame := posmod(int(visual_time*4),4)
+	if walking:
+		frame = 4+posmod(int(step_clock[hero]*10),4)
+	if not action.is_empty() and not down:
+		frame = (8 if kind in [-1,22,24,27] else 12)+mini(3,floori(age*4))
+	if down:
+		var rest_pose: bool = down_age[hero] < .24 or (game.s.rest > 0 and game.s.rest < .85)
+		draw_defeated_hero(hero,x,rest_pose,tint)
+		return
+	var support := kind in [13,15,16,17,18,19,20,21,23,29]
+	var posed := draw_motion_pose(hero,x,97.5,walking,down,age if not action.is_empty() else -1.0,
+		support,tint,hero_recoil(hero) < -1.7)
+	if not posed:
+		var atlas := texture(C.HERO_IDS[hero]+"_atlas")
+		var cell := atlas.get_size()/4
+		var region := Rect2(Vector2(frame%4,frame/4)*cell,cell)
+		var portrait_size := 74.0 if hero == C.KLIN else 64.0 if hero == C.SWORDSMAN else 61.0 if hero == C.ARCHER else 60.0
+		var art_width := portrait_size*cell.x/cell.y
+		draw_texture_rect_region(atlas,Rect2(x-art_width*.5,100-portrait_size,art_width,portrait_size),region,tint)
+	if hero == C.KLIN and game.klin_shield() > 0:
+		draw_klin_field(x)
+	if hero == C.SWORDSMAN and game.sword_guard > 0:
+		draw_arc(Vector2(x,78),17,-1.15,1.6,22,Color("#eda35d90"),1.4,true)
+	if action.is_empty() or down:
+		return
+	var target := Vector2(action.x,72)
+	var color: Color = C.HERO_COLORS[hero]
+	color.a = .86*(1-age)
+	if hero == C.SUCCUBUS:
+		if kind == 13:
+			var heart := Vector2(x+8,58).lerp(target,clampf(age*2,0,1))
+			heart.y -= 9*sin(age*PI)
+			draw_charm_heart(heart,color)
+		else:
+			var start := Vector2(x+8,69)
+			var tip := start.lerp(target,clampf(sin(age*PI)*1.25,0,1))
+			var lash := PackedVector2Array()
+			for i in range(13):
+				var t := i/12.0
+				var point := start.lerp(tip,t)
+				point.y -= sin(t*PI)*sin(age*PI)* (18 if kind == 14 else 9)
+				lash.append(point)
+			draw_polyline(lash,color.darkened(.50),3.0,true)
+			draw_polyline(lash,color,1.3,true)
+			if kind == 14:
+				draw_arc(Vector2(x+16,88),14+24*age,3.8,TAU,24,color,2,true)
+	elif hero == C.LINA:
+		var start := Vector2(x+8,68)
+		if kind == 18:
+			for ally: int in game.living_party():
+				var end := Vector2(hero_x(ally),68)
+				if absf(end.x-start.x) > 5:
+					draw_polyline(PackedVector2Array([start,(start+end)*.5-Vector2(0,14),end]),color,1.3,true)
+		else:
+			draw_line(start,start.lerp(target,clampf(age*2,0,1)),color,1.3,true)
+			draw_arc(target,4+10*age,0,TAU,20,color,1.3,true)
+	elif hero == C.KLIN:
+		draw_arc(Vector2(x+11,75),12+22*age,-1.2,1.2,20,color,2.1,true)
+	elif hero == C.SWORDSMAN:
+		if kind == 29:
+			draw_arc(Vector2(x,74),13+12*age,-.9,4.0,28,color,2,true)
+		elif age > .25:
+			draw_arc(Vector2(x+15,78),9+23*age,-1.4,1.05,22,color,3,true)
+			draw_arc(Vector2(x+15,78),10+23*age,-1.4,.74,22,color.lightened(.45),1,true)
+	elif hero != C.ARCHER:
+		var radius := 6+12*age
+		if kind == 17:
+			color = Color(.97,.39,.62,color.a)
+		draw_arc(target,radius,0,TAU,22,color,1.6,true)
+		var rune := PackedVector2Array([target+Vector2(0,-radius),target+Vector2(radius*.55,0),
+			target+Vector2(0,radius),target-Vector2(radius*.55,0),target+Vector2(0,-radius)])
+		draw_polyline(rune,color,1.2,true)
+		if kind == -1:
+			var bolt := Vector2(x+8,73).lerp(target,clampf(age*1.6,0,1))
+			draw_circle(bolt,2.4,color)
+
+func draw_motion_pose(hero: int, x: float, foot_y: float, walking: bool, down: bool, phase: float,
+		support: bool, tint: Color, hurt := false, variant := -1) -> bool:
+	if down or walking or hero == C.ARCHER:
+		return false
+	var pose := -1
+	if hurt:
+		pose = 6
+	elif phase >= 0.0:
+		var lane := SUPPORT_POSES if support else STRIKE_POSES
+		pose = lane[mini(6,floori(phase*7))]
+		if hero == C.GUNNER:
+			pose = [2,3,3,4,5,5,7][mini(6,floori(phase*7))]
+			if variant == 2 and phase < .35:
+				return false
+	elif step_settle[hero] > 0.0:
+		pose = 0 if step_settle[hero] > .05 else 7
+	if pose < 0:
+		return false
+	var atlas := texture("hero_motion")
+	var source := Rect2(Vector2(pose,hero-1)*MOTION_CELL,MOTION_CELL)
+	var scale_factor := ASSASSIN_MOTION_SCALE if hero == C.ASSASSIN else .5
+	var position := Vector2(x,foot_y)-MOTION_FOOT*scale_factor
+	draw_texture_rect_region(atlas,Rect2(position.round(),MOTION_CELL*scale_factor),source,tint)
+	return true
+
+func draw_defeated_hero(hero: int, x: float, resting: bool, tint: Color) -> void:
+	var new_duo := hero >= C.ARCHER
+	var atlas := texture("new_duo_down_atlas" if new_duo else "hero_down_atlas")
+	var column := hero-C.ARCHER if new_duo else hero-C.SUCCUBUS
+	var region := Rect2(column*96,0 if resting else 80,96,80)
+	var size_factor := .79 if hero == C.KLIN else .66
+	var art_size := region.size*size_factor
+	var fallen_tint := tint.lightened(.42)
+	fallen_tint.a = .93
+	draw_texture_rect_region(atlas,Rect2(Vector2(x-art_size.x*.5,100-art_size.y),art_size),region,fallen_tint)
+
+func draw_klin_field(x: float) -> void:
+	var ratio: float = game.klin_shield()/game.klin_shield_max()
+	var light := Color("#6fe1ff")
+	light.a = .58+.25*ratio
+	var outline := PackedVector2Array([Vector2(x-21,72),Vector2(x-12,44),Vector2(x+14,41),
+		Vector2(x+30,57),Vector2(x+27,88),Vector2(x+10,99),Vector2(x-14,93)])
+	draw_colored_polygon(outline,Color(.18,.70,.96,.11))
+	outline.append(outline[0])
+	draw_polyline(outline,Color(.19,.62,1,.28),4.0,true)
+	draw_polyline(outline,light,1.25,true)
+	var facet := PackedVector2Array([outline[2],Vector2(x+11,74),outline[5]])
+	draw_polyline(facet,Color(.52,.89,1,.41),1.0,true)
+	draw_line(outline[3],facet[1],Color(.52,.89,1,.41),1.0,true)
+
+func draw_charm_heart(center: Vector2, color: Color) -> void:
+	draw_circle(center+Vector2(-3,-2),3.5,color)
+	draw_circle(center+Vector2(3,-2),3.5,color)
+	draw_colored_polygon(PackedVector2Array([center+Vector2(-6,0),center+Vector2(6,0),center+Vector2(0,7)]),color)
+
+func draw_charmed(unit: Dictionary) -> void:
+	var x: float = unit.x
+	var region: Rect2 = MOB_ART[unit.species]
+	var height := 35.0
+	var width := minf(82,height*region.size.aspect())
+	var bob := sin(visual_time*8)*1.2
+	var tint := Color("#eb8ebd")
+	draw_texture_rect_region(texture("enemy_atlas"),Rect2(x+width/2,99-height+bob,-width,height),region,tint)
+	bar(x-14,51,float(unit.hp)/unit.max,float(unit.hp)/unit.max,28,tint,.24)
+	draw_charm_heart(Vector2(x,45),tint.lightened(.2) if unit.buff > 0 else tint.darkened(.2))
+	if unit.pose > 0:
+		draw_arc(Vector2(x+12,75),12,-1.2,1.2,12,tint,1.4,true)
+
 
 func draw_hero_bar(hero: int, slot: int, lineup: Array) -> void:
 	var x := hero_x(hero)
-	var y := 34.0
+	var y := 28.0 if hero in [C.NOON,C.SAMURAI] else 34.0
 	for index in range(slot):
 		var other: int = lineup[index]
 		if other >= 0 and absf(hero_x(other)-x) <= 42:
-			y -= 7
+			y -= 17 if other == C.KLIN or hero == C.KLIN else 14
+	y = maxf(5.0 if hero == C.KLIN else 1.0,y)
 	bar(x-20,y,hero_health[hero],hero_health_trail[hero],40,C.HERO_COLORS[hero],.10+.22*hero)
+	if hero == C.KLIN and game.klin_shield() > 0 and hero_health[hero] > 0:
+		var ratio: float = game.klin_shield()/game.klin_shield_max()
+		draw_rect(Rect2(x-20,y-5,40,4),Color("#142436"))
+		draw_rect(Rect2(x-19,y-4,38*ratio,2),Color("#91eaff"))
+	var level := str(game.hero_level(hero))
+	var label := hero_level_labels[hero]
+	var scale := size/Vector2(320,120)
+	var font := label.get_theme_font("font")
+	var label_width := ceili(font.get_string_size(level,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x/scale.x)+5
+	var track_width := 39.0-label_width
+	var xp_fill := track_width*clampf(float(game.experience(hero))/game.need_xp(hero),0.0,1.0)
+	draw_rect(Rect2(x-21,y+5,42,10),Color("#111b28"))
+	label.position = Vector2(x-20,y+5)*scale
+	label.size = Vector2(label_width,10)*scale
+	label.text = level
+	draw_rect(Rect2(x-20+label_width,y+9,track_width,2),Color("#2b435c"))
+	draw_rect(Rect2(x-20+label_width,y+9,xp_fill,2),Color("#76cff7"))
 
 func draw_hero_aura(hero: int, remaining: float, length: float, color: Color) -> void:
 	if remaining > 0 and game.active(hero):
@@ -310,19 +1044,38 @@ func draw_knight(state: Dictionary, fight: Dictionary, x: float, walking: bool, 
 	var down := maxf(0,down_age[C.KNIGHT]) if state.hp <= 0 else -1.0
 	var ward_age: float = 2+.2*state.knightExtra[2]-state.ward
 	var attack: int = game.knight_attack_kind
-	var frame := KnightAnimation.frame(visual_time,walking,swing,fight.hurt,state.ward,ward_age,down,rise_age[C.KNIGHT],attack)
+	var clock: float = step_clock[C.KNIGHT] if walking and state.enemy != null else visual_time
+	var frame := KnightAnimation.frame(clock,walking,swing,fight.hurt,state.ward,ward_age,down,rise_age[C.KNIGHT],attack)
 	var swing_age := clampf(1-swing/KnightAnimation.SWING_DURATION,0,1)
 	var motion := sin(swing_age*PI) if swing > 0 and down < 0 else 0.0
-	var shift: float = motion*[1.0,5.0,8.0][attack]
+	if swing <= 0 and not walking and state.ward <= 0 and down < 0 and fight.hurt <= 0 and step_settle[C.KNIGHT] > 0:
+		frame = 16 if step_settle[C.KNIGHT] > .07 else 23
+	var shift: float = motion*[2.0,7.0,10.0][attack]
+	if swing > 0 and attack != KnightAnimation.BASH:
+		shift *= smoothstep(.20,.42,swing_age)
+		shift -= 2.4*sin(PI*clampf(swing_age/.32,0,1))
 	draw_knight_frame(frame,x+shift,tint)
 	if state.ward > 0 and down < 0:
-		draw_effect(1,Vector2(x+13,70),Vector2(55,57),minf(.44,state.ward*2.6)*(.92+.08*sin(visual_time*4)))
+		var center := Vector2(x+13,73)
+		var alpha := minf(.66,state.ward*2.6)
+		draw_effect(1,center,Vector2(51,53),alpha*(.92+.08*sin(visual_time*4)))
+		draw_arc(center,20,-1.45,1.42,24,Color("#a8dafa",alpha*.64),1.2,true)
 	if swing > 0 and down < 0 and attack == KnightAnimation.BASH:
-		draw_effect(1,Vector2(x+25+5*swing_age,73),Vector2(32,34),motion*.67)
-	elif swing > 0 and frame in [6,7]:
-		draw_effect(0,Vector2(x+26+6*swing_age,70),Vector2(51,48),sin(swing_age*PI)*.89)
+		var pulse := clampf((swing_age-.19)/.44,0,1)
+		draw_arc(Vector2(x+20+shift,74),10+19*pulse,-1.15,1.20,24,Color("#ffe3a3",sin(PI*pulse)*.82),2.2,true)
+	elif swing > 0 and frame in [6,7,19]:
+		var strength := 1.18 if attack == KnightAnimation.LUNGE else .91
+		draw_effect(0,Vector2(x+22+shift,72),Vector2(56,50)*strength,sin(swing_age*PI)*.89)
 
 func draw_knight_frame(frame: int, x: float, tint: Color) -> void:
+	if frame >= 16:
+		var pose := frame-16
+		var motion_atlas := texture("knight_motion")
+		var region := KnightAnimation.motion_region(pose,motion_atlas.get_size())
+		var anchor: Vector2 = KnightAnimation.MOTION_ANCHORS[pose]
+		var foot := Vector2(x,99)-(anchor-region.position)*.168
+		draw_texture_rect_region(motion_atlas,Rect2(foot.round(),region.size*.168),region,tint)
+		return
 	var atlas := texture("knight_atlas")
 	var source := KnightAnimation.atlas_region(frame,atlas.get_size())
 	var anchor: Vector2 = KnightAnimation.ANCHORS[frame]
@@ -333,6 +1086,10 @@ func draw_knight_frame(frame: int, x: float, tint: Color) -> void:
 func draw_priest(state: Dictionary, fight: Dictionary, x: float, flying: bool, tint: Color) -> void:
 	var down := maxf(0,down_age[C.PRIEST]) if state.priestHP <= 0 else -1.0
 	var frame := PriestAnimation.frame(visual_time,flying,state.cast,state.castKind,fight.priest_hurt,down,rise_age[C.PRIEST])
+	var duration := .48 if state.castKind == 6 else .7
+	var phase := clampf(1-state.cast/duration,0,1) if state.cast > 0 else -1.0
+	if draw_motion_pose(C.PRIEST,x,priest_height,flying,down >= 0,phase,state.castKind in [3,4],tint,fight.priest_hurt > .09):
+		return
 	var atlas := texture("priest_atlas")
 	var source := PriestAnimation.atlas_region(frame,atlas.get_size())
 	var anchor: Vector2 = PriestAnimation.ANCHORS[frame]
@@ -344,22 +1101,23 @@ func visual_target(hero: int) -> float:
 	var target: Variant = game.hero_target(hero)
 	return enemy_x(target) if target != null else 178.0
 
-func draw_gunner(state: Dictionary, fight: Dictionary, x: float, target: float, walking: bool, tint: Color) -> void:
+func draw_gunner(state: Dictionary, fight: Dictionary, x: float, walking: bool, tint: Color) -> void:
 	var anim: float = state.gunnerAnim
 	var down := maxf(0,down_age[C.GUNNER]) if state.gunnerHP <= 0 else -1.0
 	var frame := WeaponAnimations.gunner(step_clock[C.GUNNER],walking,anim,state.gunnerKind,fight.gunner_hurt,down,
 		rise_age[C.GUNNER],step_settle[C.GUNNER] > 0,game.s.enemy != null)
 	var pose_scale := Vector2(GUNNER_SCALE,GUNNER_STRIDE_SCALE_Y if frame < 4 else GUNNER_SCALE)
-	draw_weapon_pose("gunner_atlas",frame,Vector2(x,99),tint,GUNNER_ANCHORS,pose_scale)
+	var phase := clampf(1-anim/(.9 if state.gunnerKind == 1 else .6),0,1) if anim > 0 else -1.0
+	if not draw_motion_pose(C.GUNNER,x,99,walking,down >= 0,phase,false,tint,fight.gunner_hurt > .09,state.gunnerKind):
+		draw_weapon_pose("gunner_atlas",frame,Vector2(x,99),tint,GUNNER_ANCHORS,pose_scale)
 	if anim > 0 and down < 0:
-		draw_gunner_shot(int(state.gunnerKind),anim,x,target,frame)
+		draw_gunner_flash(int(state.gunnerKind),anim,x,frame)
 
-func draw_gunner_shot(kind: int, remaining: float, x: float, target: float, frame: int) -> void:
+func draw_gunner_flash(kind: int, remaining: float, x: float, frame: int) -> void:
 	var age := clampf(1-remaining/(.9 if kind == 1 else .6),0,1)
-	var muzzle := Vector2(x+27,71) if kind == 2 else Vector2(x+25,55)
+	var muzzle := gunner_muzzle(kind)+Vector2(x,0)
 	if frame < 4:
 		muzzle = Vector2(x+24,78)
-	var destination := Vector2(target,71)
 	var flash := pow(maxf(0,1-age*4.5),1.2)
 	if kind == 1:
 		flash = maxf(flash,.65*maxf(0,1-absf(age-.33)*9))
@@ -367,15 +1125,9 @@ func draw_gunner_shot(kind: int, remaining: float, x: float, target: float, fram
 		5: gunner_effect(0,Vector2(x+27,66),Vector2(39,34),flash*.89)
 		6: gunner_effect(0,Vector2(x+32,66),Vector2(39,34),flash*.89)
 		0,1,2,3,7,11: gunner_effect(0,muzzle,Vector2(39,34),flash*.89)
-	var flight := clampf((age-.07)/.52,0,1)
-	var projectile := 4 if kind == 2 else (3 if kind == 1 else 1)
-	var dimensions := Vector2(56,24) if kind >= 0 else Vector2(44,17)
-	if flight > 0 and flight < 1:
-		var center := muzzle.lerp(destination,flight)-Vector2(dimensions.x*.22*flight,0)
-		gunner_effect(projectile,center,dimensions,minf(1,3*sin(flight*PI))*.92)
-	var impact := clampf((age-.51)/.49,0,1)
-	var impact_size := (42.0 if kind < 0 else 58.0)*(1.0+.20*impact)
-	gunner_effect(5 if kind == 2 else 2,destination,Vector2(impact_size,impact_size*.88),sin(impact*PI)*.84)
+
+func gunner_muzzle(kind: int) -> Vector2:
+	return Vector2(27,71) if kind == 2 else Vector2(25,55)
 
 func gunner_effect(index: int, center: Vector2, dimensions: Vector2, opacity: float) -> void:
 	if opacity > .005:
@@ -410,7 +1162,9 @@ func draw_assassin(fight: Dictionary, x: float, walking: bool, tint: Color) -> v
 		draw_set_transform(Vector2(center*2,0)*zoom,0,Vector2(-zoom.x,zoom.y))
 	if evade > .18 and down < 0:
 		draw_weapon_pose("assassin_atlas",frame,Vector2(center-7,99),Color("#c68dff39"),ASSASSIN_ANCHORS,pose_scale)
-	draw_weapon_pose("assassin_atlas",frame,Vector2(center,99),tint,ASSASSIN_ANCHORS,pose_scale)
+	if not draw_motion_pose(C.ASSASSIN,center,99,walking,down >= 0,age if remaining > 0 else -1.0,
+			game.assassin_move == 1,tint,fight.assassin_hurt > .09):
+		draw_weapon_pose("assassin_atlas",frame,Vector2(center,99),tint,ASSASSIN_ANCHORS,pose_scale)
 	if remaining > 0 and frame in [5,6]:
 		var mark := Color(Color("#e1bcff"),sin(age*PI)*.74)
 		if game.assassin_move == 2:
@@ -447,11 +1201,17 @@ func draw_biome(stage: int) -> void:
 	var scene := C.biome_region(stage,tex.get_size())
 	var horizon := floorf(scene.size.y*(.72 if stage < 6 else .64))
 	var top := Rect2(scene.position,Vector2(scene.size.x,horizon))
-	var ground := Rect2(scene.position+Vector2(0,horizon),Vector2(scene.size.x,scene.size.y-horizon))
 	draw_texture_rect_region(tex,Rect2(0,0,320,86),top)
-	var offset := fposmod(travel*1.11,320)
+	var strip := floori(stage/2.0)-1
+	draw_ground(Rect2(0,96+strip*68,1280,68),travel*1.11)
+
+func draw_ground(source: Rect2, offset: float) -> void:
+	# Each strip contains two mirrored tiles with feathered overlaps baked in.
+	var tex := texture("ground_strips")
+	var size_world := source.size*.5
+	var x := -fposmod(offset,size_world.x)
 	for repeat in range(2):
-		draw_texture_rect_region(tex,Rect2(repeat*320-offset,86,320,34),ground)
+		draw_texture_rect_region(tex,Rect2(x+repeat*size_world.x,86,size_world.x,size_world.y),source)
 
 func draw_enemy(state: Dictionary) -> void:
 	for index in range(state.enemies.size()-1,-1,-1):
@@ -460,16 +1220,37 @@ func draw_enemy(state: Dictionary) -> void:
 		var x := enemy_x(enemy)
 		var species: int = enemy.get("species",state.stage)
 		draw_enemy_sprite(enemy,species,x,slot)
-		if x < 272:
-			if enemy.b:
-				bar(x-51,20,enemy_health[slot],enemy_health_trail[slot],104,Color("#bc76ee"),.21)
-				draw_boss_alert(enemy,x)
-			else:
-				bar(x-17+slot*4,22+8*slot,enemy_health[slot],enemy_health_trail[slot],34,Color("#de6877"),.14+slot*.23)
-		if enemy.hurt > 0:
-			sparks(Vector2(x,66),1-enemy.hurt/.17,Color("#ffdb9c"),5)
+		if float(enemy.get("whip_mark",0.0)) > 0.0:
+			var mark := Vector2(x,45+slot*8)
+			draw_colored_polygon(PackedVector2Array([mark+Vector2(0,-5),mark+Vector2(4,0),mark+Vector2(0,5),mark+Vector2(-4,0)]),Color("#f6a0d4"))
+			draw_circle(mark,1.5,Color("#6c2b52"))
+		draw_enemy_health_bar(enemy,x,enemy_health[slot],enemy_health_trail[slot])
+		if enemy.b and enemy_health_bar_area(enemy,x).has_area():
+			draw_boss_alert(enemy,x)
+		if game.hunt_mark.get("target",-1) == slot:
+			draw_arc(Vector2(x,62),9,0,TAU,18,Color("#63dadcaa"),1.2,true)
+		if game.blood_mark.get("target",-1) == slot:
+			draw_arc(Vector2(x,62),12,0,TAU,18,Color("#e576b0aa"),1.2,true)
 
-func draw_enemy_sprite(enemy: Dictionary, species: int, x: float, slot: int) -> void:
+func enemy_health_bar_area(enemy: Dictionary, x: float) -> Rect2:
+	var species: int = enemy.get("species",game.s.stage)
+	var source: Rect2 = BOSS_ART[species] if enemy.b else MOB_ART[species]
+	var height := 66.0 if enemy.b else (29.0 if species in [0,1,4,6] else 43.0)
+	var half_width := minf(57.0,height*source.size.aspect()*.5)
+	if x-half_width >= 320.0 or x+half_width <= 0.0:
+		return Rect2()
+	var width := 104.0 if enemy.b else 34.0
+	var slot: int = enemy.ordinal
+	var left := clampf(x-width*.5+(0 if enemy.b else slot*4),3.0,317.0-width)
+	return Rect2(left,20.0 if enemy.b else 22.0+8.0*slot,width,6.0)
+
+func draw_enemy_health_bar(enemy: Dictionary, x: float, health: float, trail: float) -> void:
+	var area := enemy_health_bar_area(enemy,x)
+	if area.has_area():
+		bar(area.position.x,area.position.y,health,trail,area.size.x,
+			Color("#bc76ee") if enemy.b else Color("#de6877"),.21 if enemy.b else .14+enemy.ordinal*.23)
+
+func draw_enemy_sprite(enemy: Dictionary, species: int, x: float, slot: int, opacity := 1.0, drop := 0.0) -> void:
 	var source: Rect2 = BOSS_ART[species] if enemy.b else MOB_ART[species]
 	var base_height := 66.0 if enemy.b else (29.0 if species in [0,1,4,6] else 43.0)
 	var walking: bool = enemy_motion[slot]
@@ -484,21 +1265,26 @@ func draw_enemy_sprite(enemy: Dictionary, species: int, x: float, slot: int) -> 
 	var height := base_height*(1+stride*(.065 if species == 0 else .025))
 	var width := minf(114,height*source.size.aspect())*(1+.07*impulse)
 	var step: float = impulse*(-10.0 if kind == "rear" else (-5.0 if kind != "ranged" else 3.0))
-	var recoil := 3.0*float(enemy.hurt)/.17
+	var recoil := enemy_recoil(slot)
 	var tint := Color.WHITE
 	var color: Color = ENEMY_COLORS[species]
 	if game.boss_charging(enemy):
 		tint = tint.lerp(color,.26+.10*sin(visual_time*12))
-	draw_texture_rect_region(texture("boss_atlas" if enemy.b else "enemy_atlas"),Rect2(x-width*.5+step+recoil,99-height-lift,width,height),source,tint)
-	if enemy.pose <= 0:
+	tint.a = opacity
+	draw_texture_rect_region(texture("boss_atlas" if enemy.b else "enemy_atlas"),Rect2(x-width*.5+step+recoil,99-height-lift+drop,width,height),source,tint)
+	if enemy.pose <= 0 or opacity < 1.0 or enemy.hp <= 0:
 		return
 	var aim := Vector2(enemy.get("aimX",x-28),74)
 	var origin := Vector2(x-width*.24,74-lift)
 	color.a = .84*(1-progress)
 	if kind == "ranged" or (kind == "rear" and origin.distance_to(aim) > 40):
-		var bolt := origin.lerp(aim,minf(progress*1.75,1))
-		draw_line(bolt,bolt.move_toward(origin,12),color,2)
-		draw_circle(bolt,3.3,color)
+		var flight := clampf(progress*1.75,0,1)
+		if flight < 1:
+			var bolt := origin.lerp(aim,flight)+Vector2(0,-5*sin(flight*PI))
+			var trail := bolt.move_toward(origin,13)
+			draw_line(trail,bolt,Color(color,color.a*.29),5.0,true)
+			draw_line(trail,bolt,color,1.3,true)
+			draw_circle(bolt,2.1,Color("#fff0cf",color.a))
 	elif kind == "splash":
 		draw_arc(Vector2(aim.x,94),9+26*progress,PI,TAU,24,color,2)
 		draw_arc(Vector2(aim.x,95),9+34*progress,PI,TAU,24,color.darkened(.29),1.2)
@@ -521,6 +1307,147 @@ func sparks(origin: Vector2, age: float, color: Color, count: int) -> void:
 	for i in range(count):
 		var angle := i*2.4
 		draw_rect(Rect2(origin+Vector2(cos(angle)*24,sin(angle)*19)*age,Vector2(2,2)),color)
+
+func contact_point(moment: Dictionary) -> Vector2:
+	var contact: Vector2 = moment.contact
+	if moment.enemy in game.s.enemies:
+		contact.x = enemy_x(moment.enemy)
+	return contact
+
+func draw_fading_enemies() -> void:
+	for moment in moments:
+		if moment.kind != "enemy_hit" or not moment.fatal:
+			continue
+		var foe: Dictionary = moment.enemy
+		if not visible_in_current_stage(foe):
+			continue
+		var contact: Vector2 = moment.contact
+		var fade := clampf((moment.age-moment.delay)/.26,0,1)
+		if fade >= 1.0:
+			continue
+		draw_enemy_sprite(foe,foe.species,contact.x,foe.ordinal,1.0-fade,11.0*fade*fade)
+		if moment.age < moment.delay:
+			var health := clampf(moment.health/foe.max,0,1)
+			draw_enemy_health_bar(foe,contact.x,health,health)
+
+func draw_combat_moments() -> void:
+	for moment in moments:
+		var phase := float(moment.age)-float(moment.delay)
+		if moment.kind == "enemy_hit":
+			if not visible_in_current_stage(moment.enemy):
+				continue
+			var point := contact_point(moment)
+			if phase < 0.0 and moment.has("origin"):
+				draw_flight(moment,point)
+			elif phase >= 0.0:
+				var color := Color("#bfe9fa") if moment.magic else Color("#ffce78")
+				if int(moment.from) >= C.PRIEST and moment.from != C.GUNNER:
+					color = C.HERO_COLORS[moment.from].lerp(Color("#fff0d6"),.37)
+				draw_contact(point,phase,color,moment.heavy or moment.fatal)
+				if moment.from == C.NOON and phase < .34:
+					var alpha := (1.0-phase/.34)*.83
+					draw_duo_fx(1,point,Vector2(26+phase*62,21+phase*48),alpha)
+				elif moment.from == C.SAMURAI and phase < .28:
+					draw_duo_fx(5,point,Vector2(32+phase*55,30+phase*48),(1.0-phase/.28)*.88)
+				if moment.heavy or moment.piercing or moment.from == C.SAMURAI:
+					draw_signature(moment.from,point,phase,color)
+				if moment.from == C.GUNNER and phase < .24:
+					var spread := 25.0 if int(moment.attack) < 0 else 42.0
+					gunner_effect(5 if moment.piercing else 2,point,Vector2(spread,spread),
+						sin(PI*phase/.24)*.54)
+		elif moment.kind == "noon_explosion":
+			var blast := Vector2(clampf(float(moment.x),2,318),76)
+			var burst := clampf(phase/.30,0,1)
+			draw_duo_fx(1,blast,Vector2(38+58*burst,34+14*burst),pow(1.0-burst,.8))
+			draw_arc(blast,7.0+C.NOON_FIREBALL_RADIUS*burst,PI*1.05,PI*1.95,21,Color("#ffc78c",.62*(1.0-burst)),1.5,true)
+		else:
+			var point := Vector2(hero_x(moment.hero),76)
+			match moment.kind:
+				"hero_hit": draw_contact(point,phase,Color("#cba4f0") if moment.magic else Color("#e57d73"),moment.heavy)
+				"block": draw_contact(point+Vector2(10,0),phase,Color("#9fdfff"),moment.heavy)
+				"dodge":
+					var alpha := maxf(0.0,1-phase/.18)
+					draw_line(point+Vector2(2,-4),point+Vector2(17,-4),Color("#ddd7f0",alpha*.65),1.2,true)
+					draw_line(point+Vector2(-2,3),point+Vector2(9,3),Color("#ddd7f0",alpha*.4),1.0,true)
+				"relic_revive":
+					var alpha := maxf(0.0,1-phase/.70)
+					draw_arc(point,7+phase*25,0,TAU,24,Color("#ff9a4f",alpha),2.0,true)
+					draw_string(UI.bold,point+Vector2(-20,-17),"ФЕНИКС",HORIZONTAL_ALIGNMENT_LEFT,48,8,Color("#ffd19a",alpha))
+				"heal":
+					var alpha := maxf(0.0,1-phase/.34)
+					for i in range(3):
+						var mote := point+Vector2((i-1)*7.0,-phase*(28+6*i))
+						draw_circle(mote,1.7,Color("#c7ed9b",alpha*.8))
+
+func visible_in_current_stage(enemy: Dictionary) -> bool:
+	return game.s.stage != 9 or game.s.abyss or (enemy.b and enemy.species == 9)
+
+func draw_signature(hero: int, center: Vector2, age: float, color: Color) -> void:
+	var phase := clampf(age/.26,0,1)
+	var glow := Color(color,sin(phase*PI)*.74)
+	if glow.a <= .01:
+		return
+	var sweep := 8+phase*17
+	match hero:
+		C.SAMURAI:
+			for direction in [-1,1]:
+				var tilt := Vector2(sweep,sweep*.42*direction)
+				draw_line(center-tilt,center+tilt,Color(glow,glow.a*.32),5.0,true)
+				draw_line(center-tilt,center+tilt,glow.lightened(.36),1.25,true)
+		C.ASSASSIN, C.SWORDSMAN:
+			var start := -1.27 if hero == C.ASSASSIN else -1.82
+			draw_arc(center-Vector2(8,0),sweep,start,start+2.6,20,glow,2.1,true)
+		C.SUCCUBUS:
+			draw_arc(center+Vector2(0,5),sweep*.74,3.55,TAU-.35,21,glow,1.45,true)
+			draw_arc(center+Vector2(0,4),sweep*.51,3.85,TAU-.55,17,glow,1.0,true)
+		C.KLIN, C.RUNEMAGE:
+			var sides := 6 if hero == C.KLIN else 4
+			var poly := PackedVector2Array()
+			for i in range(sides+1):
+				var radial := Vector2.from_angle(phase*.42+i*TAU/sides-PI*.5)
+				poly.append(center+radial*sweep*.68)
+			draw_polyline(poly,glow,1.5,true)
+		C.PRIEST, C.LINA:
+			for i in range(4):
+				var ray := Vector2.from_angle(i*TAU/4+phase)
+				var edge := center+ray*sweep
+				draw_line(edge,edge+ray*4,glow,1.45,true)
+		C.ARCHER:
+			for offset in [-1,1]:
+				draw_line(center+Vector2(-sweep,offset*7),center+Vector2(sweep*.35,offset*2),glow,1.15,true)
+
+func draw_flight(moment: Dictionary, destination: Vector2) -> void:
+	var origin: Vector2 = moment.origin
+	var arrow: bool = moment.from == C.ARCHER
+	var windup := .065 if arrow else 0.0
+	if moment.age < windup:
+		return
+	var progress := clampf((moment.age-windup)/(moment.delay-windup),0,1)
+	var arc := 12.0 if arrow else 0.0
+	var tip := origin.lerp(destination,progress)+Vector2(0,-arc*sin(PI*progress))
+	var ahead := origin.lerp(destination,progress+.025)+Vector2(0,-arc*sin(PI*(progress+.025)))
+	var direction := tip.direction_to(ahead)
+	var tail := tip-direction*minf(16.0 if arrow else 24.0,tip.distance_to(origin))
+	var color := Color("#deefb0") if arrow else Color("#ffce7a")
+	draw_line(tail,tip,Color(color,.24),4.4,true)
+	draw_line(tail,tip,color,1.4,true)
+	var wing := direction.orthogonal()*(2.5 if arrow else 1.5)
+	draw_colored_polygon(PackedVector2Array([tip,tip-direction*4+wing,tip-direction*4-wing]),Color("#fff6d8"))
+	if arrow and tail.distance_to(tip) > 8.0:
+		draw_line(tail+wing,tail+direction*4,Color("#f1e7ce"),1.1,true)
+
+func draw_contact(point: Vector2, age: float, color: Color, heavy: bool) -> void:
+	var t := clampf(age/(.28 if heavy else .21),0,1)
+	if t >= 1:
+		return
+	var fade := pow(1-t,1.6)
+	var radius := 18.0 if heavy else 10.0
+	if heavy:
+		draw_arc(point,2.0+12.0*t,0,TAU,20,Color(color,fade*.55),1.2,true)
+	for i in range(7 if heavy else 4):
+		var ray := Vector2.from_angle(i*2.399)
+		var end := point+ray*(3+radius*t)+Vector2(0,7*t*t)
+		draw_line(end-ray*(2+3*fade),end,Color(color,fade),1.4 if heavy else 1.1,true)
 
 func draw_spell(state: Dictionary, px: float, target_x: float) -> void:
 	var enemy := Vector2(target_x,68)

@@ -2,7 +2,7 @@ extends RefCounted
 
 const BATCH_SECONDS := 180.0
 const BATCH_FIGHTS := 50
-const METRICS := ["damage_dealt","damage_taken","healing_done","healing_received","regeneration","armor_absorbed","shield_absorbed","other_mitigation","dodges","damage_dodged","hits_taken"]
+const METRICS := ["damage_dealt","damage_taken","healing_done","healing_received","regeneration","armor_absorbed","shield_absorbed","other_mitigation","dodges","damage_dodged","hits_taken","link_absorbed","charms"]
 const ENEMY_STATS := ["max_hp","armor","attack"]
 var fight := {}
 var batch := {}
@@ -12,7 +12,7 @@ var sampled_deaths := {}
 
 func begin(context: Dictionary, enemies: Array, party: Array, legacy: Dictionary, continued: bool) -> void:
 	fight = {"context":context,"start_party":party,"legacy":legacy.duplicate(true),"enemies":enemies,
-		"heroes":{},"deaths":{},"battle_gold":0,"continued":continued,"build_changed":false}
+		"heroes":{},"deaths":{},"battle_gold":0,"battle_xp":0,"continued":continued,"build_changed":false}
 	for member in party:
 		observe(member.hero,member.hp,member.stats.health)
 
@@ -42,6 +42,10 @@ func gold(amount: int) -> void:
 	if not fight.is_empty():
 		fight.battle_gold += amount
 
+func experience(amount: int) -> void:
+	if not fight.is_empty():
+		fight.battle_xp += amount
+
 func configuration_changed() -> void:
 	if not fight.is_empty():
 		fight.build_changed = true
@@ -66,7 +70,9 @@ func submit(log, outcome: String, ended: Dictionary) -> void:
 	fight = {}
 	var duration: float = snappedf(maxf(0,ended.game_seconds-current.context.game_seconds),.1)
 	var context: Dictionary = current.context
-	var signature := JSON.stringify([context.zone,context.difficulty,context.offline,current.start_party.map(func(member):
+	var debug: Dictionary = context.get("debug_modifiers",{})
+	var end_debug: Dictionary = ended.get("debug_modifiers",debug)
+	var signature := JSON.stringify([context.zone,context.difficulty,context.offline,debug,current.start_party.map(func(member):
 		return [member.hero,member.position,member.level,member.talents,member.gear]),current.legacy])
 	var first_wipe := outcome == "wipe" and not sampled_wipes.has(signature)
 	if first_wipe:
@@ -74,20 +80,21 @@ func submit(log, outcome: String, ended: Dictionary) -> void:
 	if context.boss or outcome not in ["win","wipe"] or first_wipe or current.continued or current.build_changed or context.offline != ended.offline:
 		flush_batch(log)
 		round_rows(current.heroes)
-		log.append({"event":"fight_summary","schema":2,"zone":context.zone,"difficulty":context.difficulty,"offline":context.offline,
+		log.append({"event":"fight_summary","schema":3,"base_enemy_damage_scale":context.get("base_enemy_damage_scale",1.0),"debug_modifiers":debug,"zone":context.zone,"difficulty":context.difficulty,"offline":context.offline,
 			"encounter":context.encounter,"game_seconds":ended.game_seconds,"active_seconds":ended.active_seconds,
 			"data":{"outcome":outcome,"boss":context.boss,"started_game_seconds":context.game_seconds,
-				"duration_seconds":duration,"battle_gold":current.battle_gold,"enemies":current.enemies,"heroes":current.heroes,"deaths":current.deaths,
+				"duration_seconds":duration,"battle_gold":current.battle_gold,"battle_xp":current.battle_xp,
+				"debug_modifiers_end":end_debug,"enemies":current.enemies,"heroes":current.heroes,"deaths":current.deaths,
 				"continued":current.continued,"build_changed":current.build_changed},"party":current.start_party,"legacy":current.legacy})
 		return
 	if batch_key != signature:
 		flush_batch(log)
 	if batch.is_empty():
 		batch_key = signature
-		batch = {"event":"fight_batch","schema":2,"zone":context.zone,"difficulty":context.difficulty,"offline":context.offline,
+		batch = {"event":"fight_batch","schema":3,"base_enemy_damage_scale":context.get("base_enemy_damage_scale",1.0),"debug_modifiers":debug,"zone":context.zone,"difficulty":context.difficulty,"offline":context.offline,
 			"party":current.start_party,"legacy":current.legacy,
 			"data":{"started_game_seconds":context.game_seconds,"started_active_seconds":context.active_seconds,
-				"first_encounter":context.encounter,"fight_count":0,"wins":0,"wipes":0,"battle_gold":0,"duration_seconds":0.0,"heroes":{},"enemies":{},"deaths":{}}}
+				"first_encounter":context.encounter,"fight_count":0,"wins":0,"wipes":0,"battle_gold":0,"battle_xp":0,"duration_seconds":0.0,"heroes":{},"enemies":{},"deaths":{}}}
 	batch.game_seconds = ended.game_seconds
 	batch.active_seconds = ended.active_seconds
 	var totals: Dictionary = batch.data
@@ -97,6 +104,7 @@ func submit(log, outcome: String, ended: Dictionary) -> void:
 	totals.wipes += int(outcome == "wipe")
 	totals.duration_seconds += duration
 	totals.battle_gold += current.battle_gold
+	totals.battle_xp += current.battle_xp
 	for hero: String in current.heroes:
 		var row := row_for(totals.heroes,hero)
 		for metric in METRICS:

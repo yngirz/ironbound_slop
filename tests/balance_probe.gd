@@ -32,6 +32,7 @@ func _initialize() -> void:
 			# Select the next recruit when enough starting gold is available.
 			if game.s.meta.slots < 3 and game.legacy_price("slots",0) <= game.s.gold:
 				game.buy_legacy("slots",0)
+				game.recruit_hero(game.s.meta.slots-1)
 				game.select_hero(game.s.meta.slots-1)
 			elif game.s.bag.size() >= game.capacity()-3:
 				game.sell_bag()

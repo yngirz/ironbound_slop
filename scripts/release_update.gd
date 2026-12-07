@@ -9,12 +9,17 @@ const ASSET := "IRONBOUND-Windows.zip"
 const RELEASE_MANIFEST := "ironbound-release.json"
 const INSTALLER := "res://native/install_update.ps1"
 const MAX_DOWNLOAD := 250_000_000
+const CHECK_LOG := "user://ironbound-update-check.log"
+const CHECK_SOURCES := ["Манифест репозитория","Манифест релиза","API GitHub"]
 var request := HTTPRequest.new()
 var asset_url := ""
 var asset_bytes := 0
 var asset_sha := ""
 var archive := ""
 var downloading := false
+var best_candidate: Dictionary = {}
+var saw_valid_version := false
+var check_nonce := ""
 
 static func version_numbers(tag: String) -> Array[int]:
 	var result: Array[int] = []
@@ -64,47 +69,73 @@ func check() -> void:
 		ready_to_play.emit("")
 		return
 	var config := ConfigFile.new()
+	var trace := FileAccess.open(CHECK_LOG,FileAccess.WRITE)
+	if trace != null:
+		trace.store_line("IRONBOUND "+str(ProjectSettings.get_setting("application/config/version","")))
+		trace.close()
 	if config.load(OS.get_executable_path().get_base_dir().path_join(CONFIG)) != OK:
+		log_check("Конфиг обновлений отсутствует или не читается.")
 		ready_to_play.emit("")
 		return
 	var repository := str(config.get_value("updates","github","")).strip_edges()
 	var pattern := RegEx.create_from_string("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
 	if pattern.search(repository) == null:
+		log_check("Некорректный адрес репозитория в конфиге обновлений.")
 		ready_to_play.emit("")
 		return
 	add_child(request)
-	request.timeout = 4.0
 	request.body_size_limit = 512_000
-	request.request_completed.connect(func(result,code,_headers,body):
-		if result != HTTPRequest.RESULT_SUCCESS or code in [403,429]:
-			check_manifest.call_deferred(repository)
-			return
-		finish_check(code,body,repository),CONNECT_ONE_SHOT)
-	if request.request("https://api.github.com/repos/%s/releases/latest" % repository,
-			["Accept: application/vnd.github+json","User-Agent: IRONBOUND-Updater"]) != OK:
-		check_manifest.call_deferred(repository)
+	best_candidate.clear()
+	saw_valid_version = false
+	check_nonce = str(int(Time.get_unix_time_from_system()))
+	check_source(repository,0)
 
-func check_manifest(repository: String) -> void:
-	if request.request_completed.get_connections().size() > 0:
-		# An immediate failure can leave the first one-shot callback connected.
-		for connection in request.request_completed.get_connections():
-			request.request_completed.disconnect(connection.callable)
-	request.request_completed.connect(func(result,code,_headers,body):
-		finish_check(code if result == HTTPRequest.RESULT_SUCCESS else 0,body,repository),CONNECT_ONE_SHOT)
-	var url := "https://github.com/%s/releases/latest/download/%s" % [repository,RELEASE_MANIFEST]
-	if request.request(url,["User-Agent: IRONBOUND-Updater"]) != OK:
-		ready_to_play.emit("")
+func check_source(repository: String, source: int) -> void:
+	var urls := [
+		"https://raw.githubusercontent.com/%s/main/%s" % [repository,RELEASE_MANIFEST],
+		"https://github.com/%s/releases/latest/download/%s" % [repository,RELEASE_MANIFEST],
+		"https://api.github.com/repos/%s/releases/latest" % repository
+	]
+	request.timeout = 7.0
+	if check_nonce.is_empty():
+		check_nonce = str(int(Time.get_unix_time_from_system()))
+	var url: String = urls[source] + "?check=" + check_nonce
+	var received := func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
+		handle_check(repository,source,result,code,body)
+	request.request_completed.connect(received,CONNECT_ONE_SHOT)
+	var error := request.request(url,["User-Agent: IRONBOUND-Updater","Accept: application/json","Cache-Control: no-cache"])
+	if error != OK:
+		request.request_completed.disconnect(received)
+		handle_check(repository,source,error,0,PackedByteArray())
 
-func finish_check(code: int, body: PackedByteArray, repository: String) -> void:
-	var asset := release_asset(JSON.parse_string(body.get_string_from_utf8()),repository,
-		str(ProjectSettings.get_setting("application/config/version",""))) if code == 200 else {}
-	if asset.is_empty():
-		ready_to_play.emit("")
+func handle_check(repository: String, source: int, result: int, code: int, body: PackedByteArray) -> void:
+	var response: Variant = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+	var tag := str(response.get("tag_name","")) if response is Dictionary else ""
+	log_check("%s · HTTP %d · результат %d · %s" % [CHECK_SOURCES[source],code,result,tag])
+	var installed := str(ProjectSettings.get_setting("application/config/version",""))
+	var asset := release_asset(response,repository,installed)
+	if response is Dictionary and not response.get("draft",true) and not response.get("prerelease",true) and not version_numbers(tag).is_empty():
+		saw_valid_version = true
+	if not asset.is_empty() and (best_candidate.is_empty() or is_newer(asset.version,best_candidate.version)):
+		best_candidate = asset
+	# A cached manifest can equal the installed version or advertise an older update.
+	# Always finish the remaining independent checks before selecting the newest release.
+	if source+1 < CHECK_SOURCES.size():
+		check_source.call_deferred(repository,source+1)
 		return
-	asset_url = asset.url
-	asset_sha = asset.sha
-	asset_bytes = asset.length
-	offered.emit(asset.version)
+	if best_candidate.is_empty():
+		ready_to_play.emit("" if saw_valid_version else "Проверка обновлений недоступна · запускаем игру")
+		return
+	asset_url = best_candidate.url
+	asset_sha = best_candidate.sha
+	asset_bytes = best_candidate.length
+	offered.emit(best_candidate.version)
+
+func log_check(message: String) -> void:
+	var trace := FileAccess.open(CHECK_LOG,FileAccess.READ_WRITE)
+	if trace != null:
+		trace.seek_end()
+		trace.store_line(Time.get_datetime_string_from_system()+" · "+message)
 
 func download() -> void:
 	archive = "user://ironbound-update-%d.zip" % OS.get_process_id()
@@ -122,6 +153,7 @@ func _process(_delta: float) -> void:
 
 func download_finished(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	downloading = false
+	log_check("Скачивание · HTTP %d · результат %d" % [code,result])
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or FileAccess.get_sha256(archive) != asset_sha:
 		download_failed()
 		return

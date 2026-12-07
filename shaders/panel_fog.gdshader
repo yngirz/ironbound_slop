@@ -1,27 +1,16 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-float grain(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float mist(vec2 p) {
-	vec2 tile = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(grain(tile), grain(tile + vec2(1.0, 0.0)), f.x),
-		mix(grain(tile + vec2(0.0, 1.0)), grain(tile + vec2(1.0, 1.0)), f.x), f.y);
-}
+uniform sampler2D stone_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform vec2 surface_size = vec2(620.0, 536.0);
+uniform float tile_size = 485.0;
+uniform float exposure = 1.0;
 
 void fragment() {
-	vec2 drift = vec2(TIME * 0.019, TIME * -0.009);
-	vec2 p = UV * vec2(4.0, 6.0) + drift;
-	vec2 warp = vec2(mist(p * 0.55), mist(p * 0.55 + 7.0));
-	p += (warp - 0.5) * 2.4;
-	float cloud = mist(p) * 0.60 + mist(p * 2.1 + 4.0) * 0.27 + mist(p * 4.2) * 0.13;
-	float vignette = 1.0 - smoothstep(0.25, 0.85, distance(UV, vec2(0.48, 0.40)));
-	float fine = grain(floor(UV * 290.0)) * 0.013;
-	vec3 base = vec3(0.112, 0.058, 0.090);
-	vec3 glow = vec3(0.167, 0.042, 0.075) * smoothstep(0.14, 0.85, cloud);
-	COLOR = vec4(base + glow * (0.50 + 0.50 * vignette) + fine, 1.0);
+	vec2 tile = UV * surface_size / vec2(tile_size);
+	vec2 mirrored = 1.0 - abs(fract(tile * 0.5) * 2.0 - 1.0);
+	vec3 stone = texture(stone_texture, mirrored).rgb;
+	vec2 distance_from_center = UV - vec2(0.52, 0.44);
+	float light = 1.13 - 0.40 * dot(distance_from_center, distance_from_center);
+	COLOR = vec4(stone * light * exposure, 1.0);
 }

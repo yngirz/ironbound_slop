@@ -10,14 +10,18 @@ const ANCHORS := [
 	Vector2(158,882),Vector2(476,882),Vector2(789,882),Vector2(1107,882),
 	Vector2(158,1189),Vector2(477,1189),Vector2(794,1191),Vector2(1105,1191)
 ]
+const MOTION_ANCHORS := [
+	Vector2(224,382),Vector2(669,383),Vector2(1100,382),Vector2(1546,380),
+	Vector2(222,820),Vector2(669,820),Vector2(1086,820),Vector2(1552,820)
+]
 const RUN := [0,0,0,1,1,2,2,2,3,3,3,3]
-const SWING := [4,4,4,4,5,5,6,6,6,7,7,7,7,8,8]
-const SHIELD_BASH := [10,10,11,11,11,10,10,10,10,11,11,10,10,8,8]
-const LUNGING_SWING := [1,1,2,2,4,5,6,6,6,6,7,7,7,8,8]
-const HURT := [12,12,12,13,13,13]
+const SWING := [17,17,4,4,5,18,6,6,19,19,7,7,23,23,8]
+const SHIELD_BASH := [20,20,10,11,11,21,21,10,10,20,20,23,23,8,8]
+const LUNGING_SWING := [16,1,2,17,4,18,6,6,6,19,19,7,23,23,8]
+const HURT := [12,22,22,13,13,23]
 const FALL := [12,12,13,13,14,14,14,15,15,15]
 const RISE := [15,14,14,14,13,13,8,8,8]
-const GUARD := [10,10,10,11,11,11,10,10,10,10,10,10]
+const GUARD := [20,20,10,11,11,11,10,10,10,10,10,10]
 const IDLE := [8,8,8,8,8,8,8,8,8,8,8,8,9,9,9,9,9,9,9,9,9,9,9,9]
 
 static func pose_at(frames: Array, elapsed: float) -> int:
@@ -32,6 +36,10 @@ static func atlas_region(pose: int, atlas_size: Vector2) -> Rect2:
 	if pose == 6:
 		source.size.x += 17
 	return source
+
+static func motion_region(pose: int, atlas_size: Vector2) -> Rect2:
+	var cell := atlas_size/Vector2(4,2)
+	return Rect2(Vector2(pose%4,floori(pose/4.0))*cell,cell).grow(-2)
 
 static func frame(clock: float, walking: bool, swing: float, hurt: float, ward: float,
 		ward_age: float, down_age: float, rise_age: float, attack := SWORD) -> int:

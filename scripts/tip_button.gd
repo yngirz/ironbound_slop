@@ -6,4 +6,4 @@ var tip := ""
 var card_data := {}
 
 func _make_custom_tooltip(_placeholder: String) -> Object:
-	return UI.tooltip(tip) if card_data.is_empty() else ItemCard.make(card_data)
+	return UI.tooltip(tip) if card_data.is_empty() else ItemCard.make_tooltip(card_data)

@@ -14,15 +14,17 @@ var loading := false
 
 func _ready() -> void:
 	get_window().title = "IRONBOUND"
-	var background := UI.plate(self,Rect2(0,0,628,1064),Color("#170c16"),Color("#bd8954"),3)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := UI.plate(background,Rect2(34,402,560,260),Color("#251420"),Color("#75472f"),2)
+	theme = UI.skin()
+	var card := UI.plate(self,Rect2(0,0,560,260),Color("#251420"),Color("#a67949"),3)
+	card.name = "StartupCard"
+	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
+	UI.trim(card,Rect2(0,0,560,260),42)
 	UI.picture(card,LOGO,Rect2(18,10,524,146))
 	progress_bar = ProgressBar.new()
 	progress_bar.name = "StartupProgress"
 	progress_bar.show_percentage = false
 	progress_bar.step = .001
-	progress_bar.add_theme_stylebox_override("background",UI.box(Color("#100b12"),Color("#937049"),1))
+	progress_bar.add_theme_stylebox_override("background",UI.stone_box(Color("#100b12"),Color("#937049"),1))
 	progress_bar.add_theme_stylebox_override("fill",UI.gradient_box(Color("#f4cd83"),Color("#963b3b"),Color("#edb875"),1))
 	UI.put(card,progress_bar,Rect2(82,159,396,12))
 	caption = UI.strong(UI.label(card,"Загрузка игры…",Rect2(0,179,560,23),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))

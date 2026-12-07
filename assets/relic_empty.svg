@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="socket" cx="50%" cy="28%" r="75%">
+      <stop offset="0" stop-color="#613044"/>
+      <stop offset="1" stop-color="#1b1018"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e28b96"/>
+      <stop offset="1" stop-color="#7b3548"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 4 54 17 54 47 32 60 10 47 10 17Z" fill="url(#socket)" stroke="#a64b5b" stroke-width="2.5" stroke-dasharray="3.5 3"/>
+  <path d="M32 13 45 32 32 51 19 32Z" fill="#281720" stroke="url(#edge)" stroke-width="2"/>
+  <path d="M32 21 39 32 32 43 25 32Z" fill="none" stroke="#b65c6b" stroke-width="1.5"/>
+  <circle cx="32" cy="32" r="2.5" fill="#e9a1a7" opacity=".62"/>
+  <path d="M32 6 32 11M52 18 47 21M52 46 47 43M32 58 32 53M12 46 17 43M12 18 17 21" stroke="#d17b88" stroke-width="1.2" opacity=".65"/>
+</svg>

@@ -3,7 +3,10 @@ extends RefCounted
 const UI = preload("res://scripts/ui_style.gd")
 const Fog = preload("res://shaders/panel_fog.gdshader")
 
-static func make(data: Dictionary, width := 360, fixed_height := 0) -> Panel:
+static func make_tooltip(data: Dictionary) -> Control:
+	return make(data,360,0,false)
+
+static func make(data: Dictionary, width := 360, fixed_height := 0, standalone := true) -> Panel:
 	var groups: Array = data.groups
 	var body_height := 0
 	for group in groups:
@@ -12,10 +15,14 @@ static func make(data: Dictionary, width := 360, fixed_height := 0) -> Panel:
 	var card := Panel.new()
 	card.theme = UI.skin()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel",UI.gradient_box(Color("#4b2031"),Color("#130d16"),data.color,3))
 	card.custom_minimum_size = Vector2(width,height)
 	card.size = card.custom_minimum_size
-	UI.shade(card,Rect2(3,3,width-6,height-6),Fog)
+	if standalone:
+		card.add_theme_stylebox_override("panel",UI.gradient_box(Color("#4b2031"),Color("#130d16"),data.color,3))
+		UI.shade(card,Rect2(3,3,width-6,height-6),Fog)
+		UI.trim(card,Rect2(0,0,width,height),34)
+	else:
+		card.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 
 	var rarity_color: Color = data.color
 	var head := UI.plate(card,Rect2(8,8,width-16,96),Color("#341826"),rarity_color.darkened(.27),2)
@@ -52,10 +59,12 @@ static func make(data: Dictionary, width := 360, fixed_height := 0) -> Panel:
 		crest.modulate = Color(rarity_color,.13)
 	UI.plate(card,Rect2(8,footer_y,width-16,59),UI.INK,Color("#805d4f"),1)
 	UI.label(card,data.comparison,Rect2(16,footer_y+3,width-138,21),13,UI.DIM)
-	UI.label(card,"ЦЕНА ПРОДАЖИ",Rect2(width-124,footer_y+4,110,21),11,UI.DIM,HORIZONTAL_ALIGNMENT_RIGHT)
-	UI.label(card,data.source,Rect2(16,footer_y+29,117,25),12,UI.TEXT)
-	UI.picture(card,data.coin,Rect2(width-137,footer_y+31,16,16))
-	var sale := UI.strong(UI.label(card,data.sale,Rect2(width-115,footer_y+26,101,28),16,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
+	var pinned: bool = data.get("pinned",false)
+	UI.label(card,"★ ЗАКРЕПЛЕНО" if pinned else "ЦЕНА ПРОДАЖИ",Rect2(width-124,footer_y+4,110,21),11,UI.GOLD if pinned else UI.DIM,HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(card,data.source,Rect2(16,footer_y+29,mini(117,width-155),25),12,UI.TEXT)
+	if not pinned:
+		UI.picture(card,data.coin,Rect2(width-137,footer_y+31,16,16))
+	var sale := UI.strong(UI.label(card,"Защита от продажи" if pinned else data.sale,Rect2(width-143,footer_y+26,129,28),12 if pinned else 16,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
 	sale.name = "SalePrice"
 	return card
 
