@@ -17,6 +17,7 @@ func show_rewards(app, report: Dictionary) -> void:
 
 	var height: float = 436.0+report.heroes.size()*64.0
 	var card := UI.plate(self,Rect2((size.x-572)/2.0,(size.y-height)/2.0,572,height),UI.PANEL,UI.GOLD,3)
+	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.PANEL,UI.GOLD))
 	UI.trim(card,Rect2(0,0,572,height),38)
 	UI.banner(card,Rect2(16,16,540,53))

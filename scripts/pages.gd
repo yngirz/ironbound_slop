@@ -3,6 +3,8 @@ extends Control
 const C = preload("res://scripts/catalog.gd")
 const UI = preload("res://scripts/ui_style.gd")
 const TipButton = preload("res://scripts/tip_button.gd")
+const PetProgressEffect = preload("res://scripts/xp_effect.gd")
+const PET_PROGRESS_ART = [preload("res://assets/progress_level.png"),preload("res://assets/progress_stage.png"),preload("res://assets/progress_abyss.png")]
 const RelicTipButton = preload("res://scripts/relic_tip_button.gd")
 const Marker = preload("res://scripts/map_marker.gd")
 const InventoryCell = preload("res://scripts/inventory_cell.gd")
@@ -81,6 +83,8 @@ var workshop_hero := 0
 var salvage_selection := {}
 var salvage_page := 0
 var workshop_effect: Control
+var inventory_animation := false
+var inventory_blocker: Control
 var confirm: ConfirmationDialog
 var confirmation: Callable
 var legacy_popup: Panel
@@ -114,6 +118,8 @@ func dialog_theme() -> Theme:
 	return theme
 
 func move_to(index: int) -> void:
+	if is_instance_valid(inventory_blocker):
+		inventory_blocker.visible = index == 2
 	if page == 2 and index != 2:
 		ack_bag_view()
 	close_legacy_popup()
@@ -140,7 +146,7 @@ func layout_height() -> int:
 func refresh(force := false) -> void:
 	if not is_visible_in_tree() and not force:
 		return
-	if page == 2 and get_viewport().gui_is_dragging():
+	if page == 2 and (inventory_animation or get_viewport().gui_is_dragging()):
 		return
 	if page == 2 and not sale_selection.is_empty():
 		clean_sale_selection()
@@ -258,11 +264,23 @@ func draw_pets() -> void:
 		var requirement: String = game.PET_GOALS[pet]
 		var goal := UI.label(card,requirement,Rect2(128,50,414,27),12,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 		goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var progress := UI.plate(card,Rect2(146,80,378,22),UI.INK,UI.BORDER,1)
+		var progress := ProgressBar.new()
 		progress.name = "PetProgress%d" % pet
-		var ratio: float = game.pet_progress(pet)
-		if ratio > 0:
-			UI.plate(progress,Rect2(2,2,374*ratio,18),color.darkened(.55),Color.TRANSPARENT,0)
+		progress.max_value = 1.0
+		progress.step = .0001
+		progress.show_percentage = false
+		progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		progress.add_theme_stylebox_override("background",UI.gradient_box(UI.INK,UI.PANEL,UI.BORDER,1))
+		progress.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
+		progress.value = 1.0 if unlocked else game.pet_progress(pet)
+		UI.put(card,progress,Rect2(146,80,378,22))
+		var effect := PetProgressEffect.new()
+		effect.art = PET_PROGRESS_ART[pet]
+		effect.fade_end = false
+		effect.target = progress
+		effect.displayed = progress.value
+		UI.put(progress,effect,Rect2(Vector2.ZERO,progress.size))
+		effect.set_process(false)
 		var text: String
 		match pet:
 			0: text = "%d / 300" % int(game.s.petMobKills)
@@ -270,7 +288,9 @@ func draw_pets() -> void:
 				var best: float = game.pet_best_boss_time()
 				text = "Рекорд: %.1f сек. / 30 сек." % best if best > 0.0 else "Рекорда пока нет · цель < 30 сек."
 			_: text = "Боссы: %d / 10" % game.pet_campaign_clears()
-		UI.strong(UI.label(progress,"Испытание выполнено" if unlocked else text,Rect2(4,0,370,22),13,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+		var track_text := UI.strong(UI.label(progress,"Испытание выполнено" if unlocked else text,Rect2(4,0,370,22),14,Color("#fff6d1"),HORIZONTAL_ALIGNMENT_CENTER))
+		track_text.add_theme_color_override("font_outline_color",Color("#160f21"))
+		track_text.add_theme_constant_override("outline_size",6)
 		var button := UI.button(card,"Активен · убрать" if active else ("Выбрать" if unlocked else "Не открыт"),Rect2(214,108,242,28),func():
 			if game.select_pet(pet):
 				app.commit(),15)
@@ -452,9 +472,6 @@ func draw_gear() -> void:
 	else:
 		var cover_height := frame.size.x / portrait.get_size().aspect()
 		UI.picture(crop,portrait,Rect2(0,0,frame.size.x,cover_height),TextureRect.STRETCH_SCALE)
-	var relic_title := UI.strong(UI.label(content,"Р Е Л И К В И И",Rect2(199,139,222,19),11,C.RELIC_RED,HORIZONTAL_ALIGNMENT_CENTER))
-	relic_title.name = "SquadRelicTitle"
-	relic_title.z_index = 4
 	for relic_slot in range(2):
 		var relic_id := int(game.s.relicSlots[relic_slot])
 		var accent: Color = C.RELIC_RED if relic_id >= 0 else Color("#916b72")
@@ -470,7 +487,7 @@ func draw_gear() -> void:
 		UI.put(relic_card,relic_button,Rect2(2,2,58,58))
 		relic_button.name = "PartyRelicSlot%d" % relic_slot
 		relic_button.z_index = 5
-		relic_button.add_theme_stylebox_override("normal",UI.stone_box(Color("#24121a"),accent,1))
+		relic_button.add_theme_stylebox_override("normal",UI.ornate_box(Color("#2e1927"),accent))
 		relic_button.add_theme_stylebox_override("hover",UI.ornate_box(Color("#3a1b25"),C.RELIC_RED))
 		if relic_id >= 0:
 			var relic: Dictionary = C.RELICS[relic_id]
@@ -478,8 +495,6 @@ func draw_gear() -> void:
 			UI.label(relic_button,"I" if relic_slot == 0 else "II",Rect2(0,43,58,13),10,C.RELIC_RED,HORIZONTAL_ALIGNMENT_CENTER)
 			relic_button.set_relic_tip(relic.name,relic.desc,app.icon(relic.icon),"Нажми, чтобы открыть коллекцию и сменить реликвию.")
 		else:
-			UI.picture(relic_button,app.icon("relic_empty"),Rect2(10,5,38,38))
-			UI.label(relic_button,"I" if relic_slot == 0 else "II",Rect2(0,43,58,13),10,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 			relic_button.set_relic_tip("Пустой слот реликвии","Здесь можно установить одну из шести уникальных реликвий. Эффект действует на весь отряд.",app.icon("relic_empty"),"Нажми, чтобы открыть коллекцию.")
 	UI.banner(content,Rect2(129,474,362,37),true)
 	UI.label(content,"✦",Rect2(155,475,34,35),16,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)
@@ -594,6 +609,13 @@ func draw_advanced(hero: int) -> void:
 		var talents: Array = game.s.swordsmanSkills
 		rows.append_array([["Приговор · добивание","%.1f" % (stats.damage*3.60*(1+.12*talents[5])),C.COLORS.damage],
 			["Стальная стойка","−%d%% · %.1f с" % [34+3*talents[6],4.0+.3*talents[7]],C.COLORS.armor],
+			["Сокращение КД","%d%%" % (4*talents[4]),C.COLORS.speed]])
+	elif hero == C.SAMURAI:
+		var talents: Array = game.s.samuraiSkills
+		rows.append_array([["Синий вихрь · удар","%.1f" % (stats.damage*.65*(1+.12*talents[3])),C.COLORS.damage],
+			["Лазурный выпад","%.1f" % (stats.damage*1.50*(1+.12*talents[5])),C.COLORS.damage],
+			["Кровотечение / сек.","%.1f" % (stats.damage*.07*(1+.10*talents[6])),C.COLORS.damage],
+			["Макс. зарядов кровотечения",str(5+talents[7]),C.COLORS.damage],
 			["Сокращение КД","%d%%" % (4*talents[4]),C.COLORS.speed]])
 	else:
 		var talents: Array = game.s.runemageSkills
@@ -771,10 +793,14 @@ func draw_talents() -> void:
 				level_label += " · %s з." % app.grouped_gold(price) if cost == 1 else " · %sз · %dоч" % [app.grouped_gold(price),cost]
 			UI.strong(UI.label(button,level_label,Rect2(3,80,133,18),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "TalentRank"
 			if game.rank(hero,index) >= 5:
-				var mastery := UI.plate(button,Rect2(108,8,23,23),Color("#352215"),UI.GOLD,1)
-				mastery.name = "TalentMasteredBadge"
-				mastery.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				UI.strong(UI.label(mastery,"★",Rect2(0,0,23,23),16,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+				button.add_theme_stylebox_override("disabled",UI.gradient_box(Color("#694023"),Color("#301c19"),Color("#f8c269"),3))
+				button.set_meta("talent_fx",2)
+				UI.strong(UI.label(button,"МАКС",Rect2(100,8,32,20),10,Color("#ffe397"),HORIZONTAL_ALIGNMENT_CENTER)).name = "TalentMasteredBadge"
+			elif not button.disabled:
+				button.set_meta("talent_fx",1)
+				button.add_theme_stylebox_override("normal",UI.gradient_box(Color("#36513c"),Color("#1c2921"),Color("#8edd8c"),3))
+			if button.has_meta("talent_fx"):
+				app.interface_fx.watch_talent(button)
 			if not unlocked:
 				button.modulate = Color("#a2938c")
 			button.tooltip_text = data[0]
@@ -893,19 +919,33 @@ func draw_bag() -> void:
 	auto_button.name = "AutoEquip"
 
 func open_inventory_sort() -> void:
-	var menu := bag_menu_frame(Vector2(598,90),124)
+	var menu := bag_menu_frame(Vector2(598,90),166)
 	menu.name = "InventorySortMenu"
 	UI.heading(menu,"СОРТИРОВКА СУМКИ",Rect2(10,6,298,31),17)
-	UI.button(menu,"По силе",Rect2(9,43,300,32),func(): sort_bag(false),15).name = "SortByPower"
-	UI.button(menu,"По типу",Rect2(9,82,300,32),func(): sort_bag(true),15).name = "SortByType"
+	for mode in range(3):
+		var choice := CheckBox.new()
+		choice.name = ["SortByPower","SortByType","SortOff"][mode]
+		choice.text = ["По силе","По типу","Без сортировки"][mode]
+		choice.set_pressed_no_signal(game.s.bagSortMode == mode)
+		choice.add_theme_font_size_override("font_size",15)
+		choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		choice.pressed.connect(func(): sort_bag(mode))
+		UI.put(menu,choice,Rect2(20,43+mode*39,278,32))
 
-func sort_bag(by_type: bool) -> void:
+func sort_bag(mode: int) -> void:
 	close_detail_popup()
+	if inventory_animation:
+		return
+	var before := inventory_positions()
 	if bag_tab != 0:
 		ack_bag_view()
-	game.sort_inventory(by_type)
+	if mode == 2:
+		game.restore_inventory_layout()
+	else:
+		game.sort_inventory(mode == 1)
 	bag_tab = 0
 	app.commit()
+	animate_inventory_sort(before)
 
 func select_bag_tab(index: int) -> void:
 	if index != bag_tab:
@@ -945,6 +985,8 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	var color: Color = C.RARITY_COLORS[item.q]
 	var cell = make_bag_cell(area,color)
 	cell.name = "Bag%d" % index
+	cell.set_meta("gear_fx_id",item.id)
+	cell.set_meta("inventory_motion_key","item:"+str(item.id))
 	cell.tooltip_text = item.name
 	cell.card_data = item_card_data(item,hero)
 	var pinned: bool = game.item_pinned(item)
@@ -999,6 +1041,7 @@ func bag_menu_frame(anchor: Vector2, height: int) -> Panel:
 	frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	UI.shade(frame,Rect2(3,3,WIDTH-6,height-6),PanelFog)
 	UI.trim(frame,Rect2(0,0,WIDTH,height),25)
+	UI.reveal(frame)
 	return frame
 
 func open_bag_menu(id: String, anchor: Vector2) -> void:
@@ -1064,6 +1107,7 @@ func draw_bag_supply(area: Rect2, index: int, stack: Dictionary) -> void:
 	var color: Color = C.RARITY_COLORS[stack.q]
 	var cell := make_bag_cell(area,color)
 	cell.name = "SupplyCell%d" % index
+	cell.set_meta("inventory_motion_key",game.inventory_entry_key(stack))
 	cell.tooltip_text = kind
 	cell.tip = "[b]%s[/b] · %s\nВ стопке: %d / %d\nИспользуется в крафте." % [
 		kind,UI.colored(C.RARITY[stack.q],color),stack.count,game.STACK_LIMIT]
@@ -1083,6 +1127,7 @@ func draw_bag_seal(area: Rect2, index: int, stack: Dictionary) -> void:
 		seal_art.filter_clip = true
 	var cell = make_bag_cell(area,UI.GOLD)
 	cell.name = "SealCell" if stack.stack == 0 else "SealCell%d" % stack.stack
+	cell.set_meta("inventory_motion_key",game.inventory_entry_key(stack))
 	cell.tooltip_text = "Печать призыва"
 	cell.tip = "[b]Печать призыва Пустого короля[/b]\nВ стопке: %d / %d · Всего: %d\nРасходуется при вызове босса на десятом этапе." % [stack.count,game.STACK_LIMIT,game.s.seals]
 	var width := area.size.x-4
@@ -1213,11 +1258,12 @@ func confirm_sale(ids: Array, expected: int, whole_bag: bool) -> void:
 	if items.size() != ids.size() or amount != expected:
 		open_sale(ids,whole_bag)
 		return
+	var effects := snapshot_trade_effects(items,false)
 	game.sell_bag(ids)
 	for id in ids:
 		sale_selection.erase(id)
 	close_detail_popup()
-	app.commit()
+	finish_inventory_trade(ids,effects,false)
 
 func draw_map() -> void:
 	if game.s.abyss:
@@ -1297,13 +1343,11 @@ func draw_map() -> void:
 	UI.label(content,"%d. %s" % [viewed+1,C.ZONES[viewed]],Rect2(90,451,228,25),15,UI.GOLD)
 	UI.label(content,"Босс · "+C.BOSSES[viewed],Rect2(90,479,228,24),13,UI.DIM)
 	var disabled: bool = viewed > game.s.frontier or viewed == game.s.stage
-	var caption := "Отправиться"
+	var caption := "Перейти"
 	if viewed == game.s.stage:
 		caption = "Вы уже здесь"
 	elif viewed > game.s.frontier:
 		caption = "Локация закрыта"
-	elif game.s.cleared[viewed]:
-		caption = "Вернуться · пройдено"
 	travel_button = UI.button(content,caption,Rect2(323,447,135,31),travel,12)
 	travel_button.name = "Travel"
 	travel_button.disabled = disabled
@@ -1396,6 +1440,7 @@ func detail_frame(title: String, height: int, centered := false) -> Panel:
 	var close := UI.button(frame,"×",Rect2(478,16,34,31),close_detail_popup,20)
 	close.name = "CloseDetail"
 	close.grab_focus()
+	UI.reveal(frame)
 	return frame
 
 func close_detail_popup() -> void:
@@ -1483,7 +1528,7 @@ func draw_loot_items(frame: Panel, tier: int) -> void:
 				value.name = "BossOdds" if column == 1 else "MobOdds"
 
 func travel() -> void:
-	if game.travel_to(viewed):
+	if game.travel_from_map(viewed):
 		difficulty_open = false
 		app.commit()
 
@@ -1860,6 +1905,7 @@ func confirm_legacy(key: String, tier: int) -> void:
 	legacy_popup.mouse_filter = Control.MOUSE_FILTER_STOP
 	legacy_popup.z_index = 4
 	var frame := UI.plate(legacy_popup,Rect2(63,103,494,330),UI.PANEL,UI.GOLD)
+	UI.reveal(frame)
 	frame.add_theme_stylebox_override("panel",UI.ornate_box(UI.PANEL,UI.GOLD))
 	UI.banner(frame,Rect2(9,9,476,40))
 	UI.heading(frame,"%s · %s" % [definition[0],LEGACY_TIERS[tier]],Rect2(15,9,464,40),21)
@@ -2303,9 +2349,13 @@ func complete_workshop(kind: String, order: Dictionary) -> void:
 	var color := UI.GOLD
 	match kind:
 		"salvage":
+			var items: Array = game.s.bag.filter(func(item): return item.id in order.ids)
+			var effects := snapshot_trade_effects(items,true)
 			if game.salvage_equipment(order):
 				result = "Получено осколков: %d" % int(order.fragments.reduce(func(count,amount): return count+amount,0))
 				salvage_selection.clear()
+				finish_inventory_trade(order.ids,effects,true,result)
+				return
 		"craft","gear":
 			var item: Dictionary = game.workshop_equipment(kind,order.hero,order.slot,order.quality,order.gold,order.zone)
 			if not item.is_empty():
@@ -2321,6 +2371,100 @@ func complete_workshop(kind: String, order: Dictionary) -> void:
 		return
 	app.commit()
 	show_workshop_effect(result,color,kind)
+
+func inventory_positions() -> Dictionary:
+	var cells := {}
+	for cell in content.find_children("*","Control",true,false):
+		if cell.has_meta("inventory_motion_key") and cell.is_visible_in_tree():
+			cells[cell.get_meta("inventory_motion_key")] = cell.global_position
+	return cells
+
+func animate_inventory_sort(before: Dictionary) -> void:
+	var stagger := 0
+	for cell in content.find_children("*","Control",true,false):
+		if not cell.has_meta("inventory_motion_key") or not cell.is_visible_in_tree():
+			continue
+		var destination: Vector2 = cell.global_position
+		var key: String = cell.get_meta("inventory_motion_key")
+		var tween := cell.create_tween().set_parallel()
+		tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var delay := (stagger%7)*.013
+		stagger += 1
+		cell.global_position = before.get(key,destination+Vector2(0,8))
+		cell.modulate.a = .42 if not before.has(key) else .83
+		cell.z_index = 3
+		tween.tween_property(cell,"global_position",destination,.29).set_delay(delay)
+		tween.tween_property(cell,"modulate:a",1.0,.24).set_delay(delay)
+		tween.chain().tween_callback(func(): cell.z_index = 0)
+
+func finish_inventory_trade(ids: Array, effects: Array[Dictionary], salvage: bool, result := "") -> void:
+	inventory_animation = true
+	var before := inventory_positions()
+	var prefix := "SalvageItem_" if salvage else "SaleItem_"
+	for cell in content.find_children("*","Control",true,false):
+		var id: String = cell.get_meta("gear_fx_id","")
+		var cell_name := String(cell.name)
+		if cell_name.begins_with(prefix):
+			id = cell_name.trim_prefix(prefix)
+		if id not in ids or not cell.is_visible_in_tree():
+			continue
+		if cell is BaseButton:
+			cell.disabled = true
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.tooltip_text = ""
+		for child in cell.get_children():
+			if child is CanvasItem:
+				child.hide()
+	var blocker := Control.new()
+	inventory_blocker = blocker
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	blocker.z_index = 5
+	UI.put(self,blocker,Rect2(0,63,620,GEAR_HEIGHT-63))
+	app.interface_fx.trade(effects,null if salvage else app.icon("coin"),salvage)
+	app.commit()
+	var duration := .72+.043*maxi(0,effects.size()-1)
+	await get_tree().create_timer(duration).timeout
+	if is_instance_valid(blocker):
+		blocker.queue_free()
+	inventory_animation = false
+	if game.s.bagSortMode != 2:
+		game.sort_inventory(game.s.bagSortMode == 1)
+	app.commit()
+	if page == 2 and is_visible_in_tree():
+		animate_inventory_sort(before)
+		if not result.is_empty():
+			show_workshop_effect(result,UI.GOLD,"salvage")
+
+func snapshot_trade_effects(items: Array, salvage: bool) -> Array[Dictionary]:
+	var centers := {}
+	var prefix := "SalvageItem_" if salvage else "SaleItem_"
+	for node in content.find_children("*","Control",true,false):
+		if not node.is_visible_in_tree():
+			continue
+		var cell_name := String(node.name)
+		if cell_name.begins_with(prefix):
+			centers[cell_name.trim_prefix(prefix)] = node.get_global_rect().get_center()
+		elif not salvage and node.has_meta("gear_fx_id"):
+			centers[node.get_meta("gear_fx_id")] = node.get_global_rect().get_center()
+	var entries: Array[Dictionary] = []
+	for item: Dictionary in items:
+		if centers.has(item.id):
+			entries.append(trade_effect_entry(item,centers[item.id]))
+			if entries.size() >= 24:
+				return entries
+	var extra := mini(items.size()-entries.size(),mini(5,24-entries.size()))
+	var middle := get_global_rect().get_center()
+	var added := 0
+	for item: Dictionary in items:
+		if added >= extra:
+			break
+		if not centers.has(item.id):
+			entries.append(trade_effect_entry(item,middle+Vector2((added-(extra-1)*.5)*39,18)))
+			added += 1
+	return entries
+
+func trade_effect_entry(item: Dictionary, center: Vector2) -> Dictionary:
+	return {"art":app.gear_icon(item_hero(item,game.selected),item.slot,item),"center":center,"tint":C.RARITY_COLORS[item.q]}
 
 func clear_workshop_effect() -> void:
 	if is_instance_valid(workshop_effect):

@@ -206,7 +206,7 @@ func choices(area: Rect2) -> OptionButton:
 
 func profile_screen() -> void:
 	var profile: Dictionary = social.data.profile
-	avatar = UI.picture(panel,app.icon(C.PORTRAITS[profile.avatar]),Rect2(13,8,121,119),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	avatar = UI.picture(panel,avatar_crop(profile.avatar),Rect2(14,8,119,119),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	nickname = edit("ProfileNick","Ник",Rect2(146,9,231,32),24)
 	nickname.text = profile.nick
 	motto = edit("ProfileStatus","Статус",Rect2(146,51,457,34),72)
@@ -215,7 +215,7 @@ func profile_screen() -> void:
 	for hero in range(C.HERO_IDS.size()):
 		avatar_picker.add_item(C.SHORT[hero])
 	avatar_picker.select(profile.avatar)
-	avatar_picker.item_selected.connect(func(index): avatar.texture = app.icon(C.PORTRAITS[index]))
+	avatar_picker.item_selected.connect(func(index): avatar.texture = avatar_crop(index))
 	UI.button(panel,"Сохранить профиль",Rect2(146,94,457,33),func(): social.update_profile(nickname.text,motto.text,avatar_picker.selected),15)
 	details = text_box("ProfileStats",Rect2(13,139,590,204))
 	details.bbcode_enabled = true
@@ -514,7 +514,7 @@ func refresh_data() -> void:
 				details.text = "Введи код друга и выбери его в списке.\nСвой код можно скопировать в профиле."
 			else:
 				var profile: Dictionary = friend.profile
-				avatar.texture = app.icon(C.PORTRAITS[profile.avatar])
+				avatar.texture = avatar_crop(profile.avatar)
 				details.text = friend_markup(friend)
 		DIRECT:
 			fill_contacts(contacts,selected_peer)
@@ -524,7 +524,7 @@ func refresh_data() -> void:
 				details.text = "Выбери друга для личного чата."
 			else:
 				var profile: Dictionary = friend.profile
-				avatar.texture = app.icon(C.PORTRAITS[profile.avatar])
+				avatar.texture = avatar_crop(profile.avatar)
 				details.text = profile.nick+" · "+social.status_of(selected_peer)
 				if not String(profile.status).is_empty():
 					details.text += "\n"+profile.status
@@ -576,3 +576,12 @@ func refresh_data() -> void:
 				details.text += "\nЖдём ответ друга. В резерве: "+item_label(pending.item)
 			if not social.trades.notice.is_empty():
 				feedback.text = social.trades.notice
+
+func avatar_crop(hero: int) -> AtlasTexture:
+	var portrait: Texture2D = app.icon(C.PORTRAITS[hero])
+	var side := minf(portrait.get_width(),portrait.get_height())
+	var crop := AtlasTexture.new()
+	crop.atlas = portrait
+	crop.region = Rect2((portrait.get_width()-side)*.5,0,side,side)
+	crop.filter_clip = true
+	return crop

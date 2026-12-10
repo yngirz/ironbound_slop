@@ -45,6 +45,7 @@ var shadow_from := 0.0
 var shadow_to := 0.0
 var encounter_serial := 0
 var charmed := {}
+var charmed_fade := {}
 var hunt_mark := {}
 var blood_mark := {}
 var rune_guard := {}
@@ -62,6 +63,7 @@ var lina_link_time := 0.0
 var lina_slow := {}
 var lina_pulse := 0.0
 var skill_ready_counts := filled(C.ACTIVE.size(),0)
+var skill_cast_counts := filled(C.ACTIVE.size(),0)
 var earned_combat_gold := 0
 var dialogue := BattleDialogue.new()
 var presentation_events: Array[Dictionary] = []
@@ -75,13 +77,21 @@ func present(event: Dictionary) -> void:
 		presentation_events.pop_front()
 	presentation_events.append(event)
 
+func assign_party(position: int, hero: int) -> bool:
+	var changed_party := super.assign_party(position,hero)
+	if changed_party and not active(C.SUCCUBUS):
+		dismiss_charmed()
+	return changed_party
+
 func tick(delta: float) -> void:
+	if not charmed.is_empty() and not active(C.SUCCUBUS):
+		dismiss_charmed()
 	if s.starterPending:
+		return
+	if s.paused or (s.abyss and (not s.abyssActive or offline)) or (s.done and not s.abyss):
 		return
 	if not offline:
 		meter_time += delta
-	if s.paused or (s.abyss and (not s.abyssActive or offline)) or (s.done and not s.abyss):
-		return
 	if s.abyss:
 		s.abyssElapsed += delta
 	if s.enemy != null and fight_reports.fight.is_empty():
@@ -134,7 +144,7 @@ func tick(delta: float) -> void:
 				return
 			cancel_recovery_retry()
 		if not charmed.is_empty():
-			charmed.x = hero_x(C.SUCCUBUS)+12.0
+			charmed.x = move_toward(charmed.x,clampf(hero_x(C.SUCCUBUS)+22.0,8.0,318.0),150.0*delta)
 		if hero_channeling(C.NOON) or hero_channeling(C.SAMURAI):
 			return
 		if s.cycle >= RUN_TIME/movement_multiplier() or (s.stage == 9 and not s.abyss):
@@ -157,10 +167,17 @@ func tick(delta: float) -> void:
 			if strike(lineup[C.PRIEST].damage*.60*blessing(C.PRIEST),0,1,true,false,C.PRIEST):
 				return
 	if lineup.has(C.PRIEST) and hero_in_range(C.PRIEST) and s.cast <= 0 and s.boltCD <= 0:
-		s.bolt = .45
+		var target: Dictionary = hero_target(C.PRIEST)
+		var offset := enemy_x(target)-hero_x(C.PRIEST)
+		var distance := absf(offset-16.0)
+		s.bolt = 0.0 if offset >= -6.0 and offset <= 28.0 else clampf(distance/560.0, STEP, .25)
 		s.boltCD = 2.4
 		s.cast = .48
 		s.castKind = 6
+		if s.bolt > 0.0:
+			present({"kind":"priest_bolt","hero":C.PRIEST,"enemy":target,"duration":s.bolt})
+		elif strike(lineup[C.PRIEST].damage*.60*blessing(C.PRIEST),0,1,true,false,C.PRIEST):
+			return
 	if can_fire() and s.gunnerShot <= 0 and s.gunnerAnim <= 0 and fire_gunner(-1):
 		return
 	if lineup.has(C.KNIGHT) and hero_in_range(C.KNIGHT) and knight_attack(lineup[C.KNIGHT],delta):
@@ -269,8 +286,10 @@ func enemy_in_range(enemy: Dictionary, hero: int, extra := 0.0) -> bool:
 	return absf(enemy_x(enemy)-hero_x(hero)) <= enemy_range(enemy)+extra
 
 func has_enemy_target(enemy: Dictionary) -> bool:
+	# The charmed servant can only intercept an attack when it is already in reach.
+	# It never becomes a movement target, so enemies keep advancing toward the party front.
 	if charm_has_priority(enemy):
-		return charm_in_range(enemy)
+		return true
 	if not enemy.b:
 		var front := mob_target(living_party())
 		return front >= 0 and enemy_in_range(enemy,front)
@@ -280,7 +299,7 @@ func has_enemy_target(enemy: Dictionary) -> bool:
 	return false
 
 func charm_has_priority(enemy: Dictionary) -> bool:
-	return not charmed.is_empty() and (not enemy.b or enemy_profile(enemy)[0] != "rear")
+	return not charmed.is_empty() and (not enemy.b or enemy_profile(enemy)[0] != "rear") and charm_in_range(enemy)
 
 func charm_in_range(enemy: Dictionary) -> bool:
 	return absf(enemy_x(enemy)-float(charmed.x)) <= enemy_range(enemy)
@@ -339,9 +358,7 @@ func advance_positions(delta: float, living: Array) -> void:
 			continue
 		var speed := ENEMY_MOVE_SPEED + (14.0 if enemy.b else 0.0)
 		var target_x := front_x
-		if charm_has_priority(enemy):
-			target_x = charmed.x
-		elif not enemy.b and tank >= 0:
+		if not enemy.b and tank >= 0:
 			target_x = hero_x(tank)
 		elif enemy.b and enemy_profile(enemy)[0] == "rear":
 			for index in range(living.size()-1,-1,-1):
@@ -349,7 +366,8 @@ func advance_positions(delta: float, living: Array) -> void:
 				if not ignores_hero(hero):
 					target_x = hero_x(hero)
 					break
-		var limit := target_x if not enemy.b or charm_has_priority(enemy) else front_x
+		# Summons are never movement anchors: enemies always advance toward the party.
+		var limit := target_x if not enemy.b else front_x
 		enemy.x = maxf(limit+FRONT_GAP,approach_range(enemy_x(enemy),target_x,enemy_range(enemy),speed*delta))
 
 func ignores_hero(hero: int) -> bool:
@@ -488,8 +506,19 @@ func cast_skill(index: int) -> bool:
 	# The return value signals that this hit finished the enemy.
 	if not can_cast(index):
 		return false
+	if not offline:
+		skill_cast_counts[index] += 1
 	if index >= 12:
 		return cast_new_skill(index,index/3)
+	var caster := floori(index / 3.0)
+	var visual_target: Variant = hero_target(caster)
+	var target_x := hero_x(caster) if visual_target == null else enemy_x(visual_target)
+	if index in [2, 3, 4, 9]:
+		target_x = hero_x(caster)
+	if index == 10:
+		target_x = shadow_position()
+	if index not in [3, 4]:
+		present_cast(caster,index,target_x)
 	if index >= 9:
 		return fire_assassin(index-9,stats(C.ASSASSIN))
 	if index >= 6:
@@ -528,12 +557,14 @@ func cast_skill(index: int) -> bool:
 			var healing := priest_healing()
 			credit_heal(target,healing,hp_max,C.PRIEST)
 			s.castTarget = target
+			present_cast(caster,index,hero_x(target))
 			heal_fx_target = target
 			fx("heal",.82)
 		4:
 			s.bless = 6 + .6*s.priestSkills[6]
 			s.blessTarget = living_party()[0]
 			s.castTarget = s.blessTarget
+			present_cast(caster,index,hero_x(s.blessTarget))
 			fx("blessing",.70)
 		5:
 			return strike(priest.damage*1.6*(1+.15*s.priestSkills[7]),0,1,true,false,C.PRIEST)
@@ -583,7 +614,7 @@ func fire_assassin(index: int, assassin: Dictionary) -> bool:
 
 func clear_new_hero_effects(preserve_charm := false) -> void:
 	if not preserve_charm:
-		charmed.clear()
+		dismiss_charmed()
 	hunt_mark.clear()
 	blood_mark.clear()
 	rune_guard.clear()
@@ -598,13 +629,23 @@ func clear_new_hero_effects(preserve_charm := false) -> void:
 	samurai_dash.clear()
 	samurai_sequence.clear()
 
+func dismiss_charmed() -> void:
+	if charmed.is_empty():
+		return
+	charmed_fade = {"species":int(charmed.get("species",0)),"x":float(charmed.get("x",0.0)),"time":.52,"duration":.52}
+	charmed.clear()
+
 func tick_new_hero_effects(delta: float) -> void:
 	if not charmed.is_empty():
 		charmed.time -= delta
 		charmed.buff = maxf(0,charmed.buff-delta)
 		charmed.pose = maxf(0,charmed.pose-delta)
 		if charmed.time <= 0.00001:
-			charmed.clear()
+			dismiss_charmed()
+	if not charmed_fade.is_empty():
+		charmed_fade.time = maxf(0.0,float(charmed_fade.time)-delta)
+		if charmed_fade.time <= 0.00001:
+			charmed_fade.clear()
 	for enemy: Dictionary in s.enemies:
 		if enemy.has("whip_mark"):
 			enemy.whip_mark = maxf(0.0,enemy.whip_mark-delta)
@@ -629,8 +670,15 @@ func hero_channeling(hero: int) -> bool:
 	return active(hero) and s[hp_key(hero)] > 0 and kind in [30,34]
 
 func new_action_fx(hero: int, kind: int, x: float, duration := .54) -> void:
+	if hero == C.SWORDSMAN:
+		duration = .72
 	action_serial += 1
 	new_action[hero] = {"time":duration,"duration":duration,"kind":kind,"x":x,"serial":action_serial}
+	if kind >= 0 and hero != C.NOON:
+		present_cast(hero,kind,x)
+
+func present_cast(hero: int, skill: int, x: float) -> void:
+	present({"kind":"cast","hero":hero,"skill":skill,"x":x,"origin_x":hero_x(hero)})
 
 func hook_target() -> Variant:
 	var found: Variant = null
@@ -675,8 +723,9 @@ func cast_new_skill(index: int, hero: int) -> bool:
 			charmed.max = maxf(1,target.max*(.30+.03*talents[5]))
 			charmed.hp = maxf(1,charmed.max*target.hp/target.max)
 			charmed.atk = minf(target.atk*(.25+.03*talents[7]),values.damage*.65)
-			charmed.x = hero_x(hero)+12
+			charmed.x = clampf(hero_x(hero)+22.0,8.0,318.0)
 			charmed.pose = 0.0
+			charmed.lungeReturnTime = 0.0
 			charmed.attackIn = .65
 			charmed.buff = 0.0
 			charmed.time = C.CHARM_SECONDS
@@ -721,7 +770,7 @@ func cast_new_skill(index: int, hero: int) -> bool:
 			return strike(base*1.65+charge,base*.95+charge*.55,2,false,false,hero)
 		23:
 			activate_klin_frame()
-			x = hero_x(hero)
+			return false
 		24:
 			new_action_fx(hero,index,x)
 			return strike(values.damage*2.25*(1+.12*talents[3]),0,1,false,true,hero)
@@ -982,16 +1031,18 @@ func tick_support_and_shield(delta: float, living: Array) -> void:
 			credit_heal(ally,pulse,stats(ally).health,C.LINA)
 
 func tick_charmed(delta: float) -> bool:
-	if charmed.is_empty() or s.enemy == null:
+	if charmed.is_empty() or s.enemy == null or s.enemies.is_empty():
 		return false
 	var target: Dictionary = hero_target(C.SUCCUBUS)
-	var x := enemy_x(target)
+	var target_x: float = enemy_x(target)
 	var reach := enemy_range(charmed)
-	var front := mob_target(living_party())
-	var line := hero_x(front if front >= 0 else C.SUCCUBUS)+9.0
-	charmed.x = move_toward(charmed.x,minf(x-6.0,maxf(line,x-reach+3.0)),128.0*delta)
+	var front := hero_x(C.SUCCUBUS)
+	for ally: int in living_party():
+		front = maxf(front,hero_x(ally))
+	var desired_x := clampf(minf(front+46.0,target_x-maxf(13.0,minf(reach*.70,44.0))),8,318)
+	charmed.x = move_toward(charmed.x,desired_x,150.0*delta)
 	charmed.attackIn -= delta
-	if absf(x-charmed.x) > reach+1 or charmed.attackIn > 0:
+	if absf(target_x-charmed.x) > reach or charmed.attackIn > 0:
 		return false
 	charmed.attackIn = enemy_profile(charmed)[2]
 	charmed.pose = .42
@@ -1144,6 +1195,8 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 	target.hp -= amount
 	target.hurt = .17
 	if source == C.SAMURAI and apply_bleed and target.hp > 0:
+		if not offline:
+			skill_cast_counts[35] += 1
 		var talents: Array = s.samuraiSkills
 		if target.get("bleed_time",0.0) <= 0.0:
 			target.bleed_stacks = 0
@@ -1154,7 +1207,7 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 	if not offline and amount > 0 and target.has("ordinal"):
 		present({"kind":"enemy_hit","enemy":target,"from":source,"health":health,
 			"damage":minf(health,amount),"fatal":target.hp <= 0,"magic":magic,"piercing":pierce,
-			"heavy":amount >= target.max*.15,"attack":knight_attack_kind if source == C.KNIGHT else s.gunnerKind})
+			"heavy":amount >= target.max*.15,"bleed":source == C.SAMURAI and not apply_bleed,"attack":knight_attack_kind if source == C.KNIGHT else s.gunnerKind})
 	return target.hp <= 0
 
 func finish_hits(fallen: Array) -> bool:
@@ -1315,7 +1368,7 @@ func enemy_strike(attacker: Variant = null) -> void:
 	if decoy:
 		charmed.hp -= base*C.CHARMED_DAMAGE_SCALE*s.debugModifiers[0]*(1-charmed.armor)
 		if charmed.hp <= 0:
-			charmed.clear()
+			dismiss_charmed()
 		fx("enemy_swing",.42)
 		return
 	var incoming := base
@@ -1471,7 +1524,7 @@ func credit_heal(hero: int, amount: float, maximum: float, healer := -1) -> void
 	var effective := minf(amount,maxf(0,maximum-s[key]))
 	s[key] += effective
 	if effective >= maximum*.025:
-		present({"kind":"heal","hero":hero})
+		present({"kind":"heal","hero":hero,"healer":healer})
 	track_metric(Meter.HEALING,effective,healer if healer >= 0 else hero)
 	fight_reports.add(C.HERO_IDS[hero],"healing_received",effective)
 	if healer >= 0:
@@ -1648,6 +1701,13 @@ func refund_queued_seal() -> void:
 func cancel_recovery_retry() -> void:
 	s.retryZone = -1
 	s.retryRemaining = 0.0
+
+func travel_from_map(stage: int) -> bool:
+	if not travel_to(stage):
+		return false
+	if stage == 9:
+		summon()
+	return true
 
 func travel_to(stage: int) -> bool:
 	if s.abyss or stage < 0 or stage > s.frontier or stage == s.stage:

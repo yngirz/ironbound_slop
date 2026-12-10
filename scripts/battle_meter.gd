@@ -21,12 +21,15 @@ func rates(now: float) -> PackedFloat64Array:
 	expire(now)
 	var result := totals.slice(0,DODGE_COUNT)
 	for metric in range(result.size()):
-		result[metric] = maxf(0,result[metric]/WINDOW)
+		result[metric] = maxf(0,result[metric]/sample_seconds(now))
 	return result
 
 func hero_rate(now: float, hero: int, metric: int) -> float:
 	expire(now)
-	return maxf(0.0,float(hero_totals.get(Vector2i(hero,metric),0.0))/WINDOW)
+	return maxf(0.0,float(hero_totals.get(Vector2i(hero,metric),0.0))/sample_seconds(now))
+
+func sample_seconds(now: float) -> float:
+	return clampf(now,1.0,WINDOW)
 
 func dodge_count(now: float) -> int:
 	expire(now)

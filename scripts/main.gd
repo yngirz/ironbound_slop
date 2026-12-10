@@ -15,6 +15,7 @@ const TabSheen = preload("res://shaders/tab_sheen.gdshader")
 const PanelStone = preload("res://shaders/panel_fog.gdshader")
 const WindowsStartup = preload("res://scripts/windows_startup.gd")
 const Friends = preload("res://scripts/friends.gd")
+const InterfaceFX = preload("res://scripts/interface_fx.gd")
 const AutoProgress = preload("res://scripts/auto_progress.gd")
 const FRIENDS_PAGE := 8
 const TAB_NAMES = ["ОТРЯД","ТАЛАНТЫ","СУМКА","КАРТА","ГЕРОИ","ПИТОМЦЫ","НАСЛЕДИЕ","ДРУЗЬЯ"]
@@ -51,6 +52,8 @@ var tab_alerts: Array[Label] = []
 var spells: Array[Button] = []
 var skill_flares: Array[Panel] = []
 var flare_tweens: Array[Tween] = []
+var interface_fx: Node2D
+var seen_cast_counts := Combat.filled(C.ACTIVE.size(),0)
 var seen_ready_counts := Combat.filled(C.ACTIVE.size(),0)
 var skill_cooldown_frames: Array[StyleBox] = []
 var skill_idle_frames: Array[StyleBox] = []
@@ -179,8 +182,10 @@ func _ready() -> void:
 	paint()
 
 func setup_cursors() -> void:
-	Input.set_custom_mouse_cursor(icon("cursor_arrow"),Input.CURSOR_ARROW,Vector2(2,2))
-	Input.set_custom_mouse_cursor(icon("cursor_point"),Input.CURSOR_POINTING_HAND,Vector2(14,3))
+	var cursor := preload("res://scripts/animated_cursor.gd").new()
+	add_child(cursor)
+	cursor.add_shape(Input.CURSOR_ARROW,icon("cursor_arrow"),Vector2i(2,2))
+	cursor.add_shape(Input.CURSOR_POINTING_HAND,icon("cursor_point"),Vector2i(14,3))
 	for shape in [Input.CURSOR_DRAG,Input.CURSOR_CAN_DROP,Input.CURSOR_MOVE]:
 		Input.set_custom_mouse_cursor(icon("cursor_drag"),shape,Vector2(16,16))
 	Input.set_custom_mouse_cursor(icon("cursor_blocked"),Input.CURSOR_FORBIDDEN,Vector2(16,16))
@@ -192,7 +197,17 @@ func show_offline_summary(report: Dictionary) -> void:
 
 func icon(file: String) -> Texture2D:
 	if not textures.has(file):
-		var extension := ".jpg" if file == "worldmap" else ".png"
+		if file.begins_with("talent_duo_") and file != "talent_duo_atlas":
+			var index := int(file.trim_prefix("talent_duo_"))
+			var atlas := icon("talent_duo_atlas")
+			var cell := atlas.get_size()/Vector2(4,2)
+			var art := AtlasTexture.new()
+			art.atlas = atlas
+			art.region = Rect2(Vector2(index%4,floori(index/4.0))*cell,cell)
+			art.filter_clip = true
+			textures[file] = art
+			return art
+		var extension := ".webp" if file.begins_with("lilith_skill_") else (".jpg" if file == "worldmap" else ".png")
 		if file.begins_with("legacy_") or file in C.ASSASSIN_ICONS or ((file.begins_with("succubus_") or file.begins_with("runemage_")) and not file.ends_with("_portrait")) or file in ["pin_window","meter_icon"] or file.begins_with("relic_"):
 			extension = ".svg"
 		textures[file] = load("res://assets/" + file + extension)
@@ -301,17 +316,12 @@ func construct() -> void:
 	stage_bonus.mouse_filter = Control.MOUSE_FILTER_PASS
 	UI.picture(stage_bonus,icon("coin"),Rect2(8,3,16,16))
 	stage_bonus_text = UI.strong(UI.label(stage_bonus,"",Rect2(27,0,133,22),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
-	synergy_badge = UI.plate(arena,Rect2(326,320,196,28),Color("#3a2419"),Color("#d9823c"),1)
+	synergy_badge = UI.plate(arena,Rect2(326,324,169,22),Color("#482817"),Color("#bd8044"),1)
 	synergy_badge.name = "PartySynergy"
 	synergy_badge.mouse_filter = Control.MOUSE_FILTER_STOP
-	synergy_badge.add_theme_stylebox_override("panel",UI.ornate_box(Color("#3a2419"),Color("#d9823c")))
-	UI.strong(UI.label(synergy_badge,"✦",Rect2(3,1,25,25),18,Color("#ffb56a"),HORIZONTAL_ALIGNMENT_CENTER))
-	synergy_badge_text = UI.strong(UI.label(synergy_badge,"",Rect2(30,1,162,26),10,Color("#ffd39a"),HORIZONTAL_ALIGNMENT_CENTER))
+	UI.strong(UI.label(synergy_badge,"✦",Rect2(5,0,22,22),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	synergy_badge_text = UI.strong(UI.label(synergy_badge,"",Rect2(27,0,133,22),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	synergy_badge_text.name = "PartySynergyEffect"
-	synergy_badge_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	synergy_badge_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	synergy_badge_text.clip_text = false
-	synergy_badge_text.add_theme_constant_override("line_spacing",0)
 	synergy_badge.hide()
 	objective = UI.label(arena,"",Rect2(355,323,167,24),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 	clock = UI.label(arena,"",Rect2(525,323,86,24),14,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -367,6 +377,7 @@ func construct() -> void:
 	summon.tooltip_text = "Печать открывает бой с Пустым королём на десятом этапе."
 	xp_bar = make_bar(Rect2(9,369,602,23),Color("#79a6c5"),Color("#36566c"))
 	xp_bar.name = "ProfileProgress"
+	xp_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	xp_bar.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
 	var xp_effect := XpEffect.new()
 	xp_effect.name = "XpGlow"
@@ -381,18 +392,18 @@ func construct() -> void:
 	UI.put(self,tabs,Rect2(4,4,620,72))
 	var tab_frame := UI.plate(tabs,Rect2(0,0,620,72),UI.INK,UI.GOLD)
 	tab_frame.add_theme_stylebox_override("panel",UI.slate_box())
-	var tab_width := 580.0/TAB_NAMES.size()
+	var tab_width := 598.0/TAB_NAMES.size()
 	for index in range(TAB_NAMES.size()):
 		var destination: int = TAB_DESTINATIONS[index]
-		var button := UI.button(tabs,"",Rect2(22+index*tab_width,14,tab_width-4,51),func(): switch_page(destination))
+		var button := UI.button(tabs,"",Rect2(12+index*tab_width,8,tab_width-3,60),func(): switch_page(destination))
 		button.name = "TabPets" if destination == 9 else "Tab%d" % (6 if destination == FRIENDS_PAGE else destination)
 		button.toggle_mode = true
 		button.tooltip_text = TAB_NAMES[index]
-		var sheen := UI.shade(button,Rect2(2,2,tab_width-8,47),TabSheen)
+		var sheen := UI.shade(button,Rect2(2,2,tab_width-7,56),TabSheen)
 		sheen.visible = false
 		tab_sheens.append(sheen)
-		UI.picture(button,tab_icon(index),Rect2((tab_width-35)/2,3,31,28))
-		UI.strong(UI.label(button,TAB_NAMES[index],Rect2(2,29,tab_width-8,18),11,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+		UI.picture(button,tab_icon(index),Rect2((tab_width-42)/2,5,39,34))
+		UI.strong(UI.label(button,TAB_NAMES[index],Rect2(2,38,tab_width-7,18),12,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
 		tab_buttons.append(button)
 		var badge := UI.plate(button,Rect2(tab_width-32,3,25,18),Color("#862837"),Color("#ffb37d"),1)
 		badge.name = "TabAlert"
@@ -403,6 +414,9 @@ func construct() -> void:
 	UI.put(self,pages,Rect2(4,PANEL_TOP,620,255))
 	game_frame = UI.window_frame(self)
 	game_frame.z_index = 101
+	interface_fx = InterfaceFX.new()
+	interface_fx.frame = game_frame
+	add_child(interface_fx)
 	var window := get_window()
 	window.borderless = true
 	window.unresizable = true
@@ -419,7 +433,8 @@ func build_meter() -> void:
 	meter_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	meter_panel.tooltip_text = "Урон и эффективное лечение каждого героя за 60 секунд. Остальные показатели общие для отряда."
 	meter_panel.add_theme_stylebox_override("panel",UI.ornate_box(Color("#2a1720f8"),UI.GOLD))
-	UI.heading(meter_panel,"СВОДКА БОЯ · 60 СЕКУНД",Rect2(9,1,300,21),14)
+	UI.heading(meter_panel,"СВОДКА БОЯ · ДО 60 СЕК.",Rect2(9,1,300,21),14)
+	meter_panel.tooltip_text = "Скорость за текущее окно боя, до 60 секунд. Хил учитывает только восстановленное здоровье. Поглощение включает броню, щиты и снижение урона. Входящий урон — фактическая потеря HP."
 	meter_fills.resize(5)
 	meter_values.resize(5)
 	var row := 0
@@ -427,7 +442,7 @@ func build_meter() -> void:
 		for slot in range(C.PARTY_LIMIT):
 			var y := 23+row*16
 			var label := UI.label(meter_panel,"",Rect2(10,y,148,16),12,METER_COLORS[metric])
-			var track := UI.plate(meter_panel,Rect2(161,y+5,83,6),Color("#392735"),Color.TRANSPARENT,0)
+			var track := UI.plate(meter_panel,Rect2(161,y+5,83,6),Color("#392735"),Color("#674658"),1)
 			var fill := UI.plate(meter_panel,Rect2(161,y+5,0,6),METER_COLORS[metric],Color.TRANSPARENT,0)
 			var value := UI.strong(UI.label(meter_panel,"0,0",Rect2(248,y,61,16),12,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
 			hero_meter_rows.append({"metric":metric,"slot":slot,"label":label,"track":track,"fill":fill,"value":value})
@@ -443,7 +458,7 @@ func build_meter() -> void:
 		var caption := UI.label(meter_panel,title,Rect2(10,y,150,16),12,METER_COLORS[metric])
 		if metric == game.Meter.DODGED:
 			meter_dodges = caption
-		var track := UI.plate(meter_panel,Rect2(161,y+5,83,6),Color("#392735"),Color.TRANSPARENT,0)
+		var track := UI.plate(meter_panel,Rect2(161,y+5,83,6),Color("#392735"),Color("#674658"),1)
 		meter_fills[metric] = UI.plate(meter_panel,Rect2(161,y+5,0,6),METER_COLORS[metric],Color.TRANSPARENT,0)
 		meter_values[metric] = UI.strong(UI.label(meter_panel,"0,0",Rect2(248,y,61,16),12,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
 		meter_team_rows.append({"label":caption,"track":track,"fill":meter_fills[metric],"value":meter_values[metric]})
@@ -455,6 +470,9 @@ func toggle_meter() -> void:
 	update_meter()
 
 func meter_number(value: float) -> String:
+	for unit in [[1.0e12," трлн"],[1.0e9," млрд"],[1.0e6," млн"],[1.0e3," тыс"]]:
+		if value >= unit[0]:
+			return ("%.1f" % (value/unit[0])).replace(".",",")+unit[1]
 	return (("%.2f" if value > 0.0 and value < 1.0 else "%.1f") % value).replace(".",",")
 
 func update_meter() -> void:
@@ -472,14 +490,15 @@ func update_meter() -> void:
 		var scale := outgoing_scale if metric == game.Meter.DAMAGE else support_scale
 		var share := clampf(value/scale,0.0,1.0)
 		if metric != game.Meter.DAMAGE:
-			share = sqrt(share)
+			share = pow(share,.68)
 		meter_values[metric].text = meter_number(value)
 		meter_fills[metric].size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
 	var row := 0
 	for line: Dictionary in hero_meter_rows:
 		var hero: int = game.s.partySlots[line.slot]
 		var metric: int = line.metric
-		var shown := metric != game.Meter.HEALING or (game.active(hero) and hero in [C.PRIEST,C.RUNEMAGE,C.LINA])
+		var value := game.meter.hero_rate(game.meter_time,hero,metric) if game.available(hero) else 0.0
+		var shown := game.available(hero) and (metric != game.Meter.HEALING or value > 0.0 or C.has_role(hero,"support"))
 		for key in ["label","track","fill","value"]:
 			line[key].visible = shown
 		if not shown:
@@ -490,13 +509,13 @@ func update_meter() -> void:
 		line.fill.position.y = y+5
 		line.value.position.y = y
 		row += 1
-		var value := game.meter.hero_rate(game.meter_time,hero,metric) if game.available(hero) else 0.0
 		var scale := outgoing_scale if metric == game.Meter.DAMAGE else support_scale
 		var share := clampf(value/scale,0.0,1.0)
 		if metric == game.Meter.HEALING:
-			share = sqrt(share)
+			share = pow(share,.68)
 		line.label.text = ("%s · %s" % ["Урон" if metric == game.Meter.DAMAGE else "Хил",C.SHORT[hero] if game.available(hero) else "—"])
 		line.value.text = meter_number(value)
+		line.value.tooltip_text = grouped_gold(roundi(value))+" / сек."
 		line.fill.size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
 
 	for line: Dictionary in meter_team_rows:
@@ -509,7 +528,7 @@ func update_meter() -> void:
 	meter_panel.size.y = 29+row*16
 
 static func meter_scale(value: float) -> float:
-	var target := maxf(.1,value*1.30)
+	var target := maxf(.1,value*1.22)
 	var unit := pow(10.0,floorf(log(target)/log(10.0)))
 	for step: float in [1.0,2.0,3.0,5.0,7.0,10.0]:
 		if target <= unit*step:
@@ -543,6 +562,7 @@ func build_stage_progress() -> void:
 	stage_bar.name = "StageProgress"
 	stage_bar.step = 0.0
 	stage_bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	stage_bar.set_meta("interface_fx",Color("#edb256"))
 	stage_bar.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
 	stage_effect = XpEffect.new()
 	stage_effect.target = stage_bar
@@ -567,14 +587,16 @@ func build_stage_progress() -> void:
 	boss_skull.name = "BossSkull"
 
 func synergy_effect_caption(active_synergies: Array) -> String:
+	if active_synergies.size() > 1:
+		return "Синергии ×%d" % active_synergies.size()
 	var effects: Array[String] = []
 	for synergy: Dictionary in active_synergies:
 		match str(synergy.id):
-			"steel_line": effects.append("+6% здоровья · +8% брони")
-			"melee_duet": effects.append("+8% урона ближнего боя")
-			"ranged_volley": effects.append("+8% скорости атак дальников")
-			"field_medic": effects.append("+12% эффективности лечения")
-			"arcane_resonance": effects.append("+8% магического урона")
+			"steel_line": effects.append("+6% HP · +8% броня")
+			"melee_duet": effects.append("+8% урона ближ.")
+			"ranged_volley": effects.append("+8% скорости дальн.")
+			"field_medic": effects.append("+12% лечения")
+			"arcane_resonance": effects.append("+8% маг. урона")
 	return " · ".join(effects)
 
 func paint_stage_progress(data: Dictionary) -> void:
@@ -583,7 +605,6 @@ func paint_stage_progress(data: Dictionary) -> void:
 	var active_synergies: Array = game.active_synergies()
 	synergy_badge.visible = not active_synergies.is_empty()
 	synergy_badge_text.text = synergy_effect_caption(active_synergies)
-	synergy_badge_text.add_theme_font_size_override("font_size",9 if active_synergies.size() > 1 else 11)
 	if not active_synergies.is_empty():
 		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()
 	stage_effect.art = ABYSS_ART if data.abyss else STAGE_ART
@@ -720,7 +741,7 @@ func toggle_compact() -> void:
 
 func reflow() -> void:
 	var top := 4 if compact else PANEL_TOP+int(pages.layout_height())+2
-	var width := FULL_WIDTH+(SIDE_RAIL_WIDTH if not compact and pages.page in [2,FRIENDS_PAGE] else 0)
+	var width := FULL_WIDTH+(SIDE_RAIL_WIDTH if not compact else 0)
 	arena.position = Vector2(4,top)
 	game_frame.position = Vector2(4,4)
 	game_frame.size = Vector2(BATTLE_SIZE.x,top+BATTLE_SIZE.y-4)
@@ -787,16 +808,17 @@ func screen_area() -> Rect2i:
 
 func applied_zoom() -> float:
 	var screen := screen_area().size-Vector2i(8,8)
-	return minf(zoom/100.0,minf(float(screen.x)/frame_size.x,float(screen.y)/frame_size.y))
+	return minf(zoom/100.0,minf(float(screen.x)/(FULL_WIDTH+SIDE_RAIL_WIDTH if not compact else FULL_WIDTH),float(screen.y)/frame_size.y))
 
 func resize_game_window(center := false, keep_left := false) -> void:
 	var window := get_window()
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
 	window.content_scale_size = frame_size
 	if DisplayServer.get_name() == "headless":
 		return
 	var area := screen_area()
 	var previous_size := window.size
-	var proposed := Vector2i(Vector2(frame_size)*applied_zoom())
+	var proposed := Vector2i((Vector2(frame_size)*applied_zoom()).round())
 	var anchor := window.position + Vector2i(0 if keep_left else roundi((previous_size.x-proposed.x)*.5),previous_size.y-proposed.y)
 	if center:
 		anchor = area.position+((area.size-proposed)/2)
@@ -827,6 +849,7 @@ func open_auto_progress() -> void:
 	var width := 538
 	var height := 375
 	var card := UI.plate(auto_popup,Rect2((Vector2(frame_size)-Vector2(width,height))*.5,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
+	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
 	UI.trim(card,Rect2(0,0,width,height),38)
 	UI.banner(card,Rect2(15,14,width-30,55))
@@ -981,6 +1004,8 @@ func _process(delta: float) -> void:
 	else:
 		profile_guide_wait = 0.0
 	var draw_active: bool = not tray.in_tray and not tray.rendering_suspended and get_window().mode != Window.MODE_MINIMIZED
+	if is_instance_valid(interface_fx):
+		interface_fx.set_suspended(not draw_active)
 	if draw_active:
 		update_stage_bar(delta)
 	if draw_active and is_instance_valid(farm_icon) and farm_icon.visible:
@@ -1001,6 +1026,8 @@ func _process(delta: float) -> void:
 			save_now()
 		game.tick(Combat.STEP)
 		tick_time -= Combat.STEP
+	if draw_active:
+		battle.simulation_remainder = tick_time
 	if auto_progress.enabled and social.trades.pending().is_empty() and auto_progress.tick(minf(delta,.25)):
 		refresh_auto_log()
 		save_now()
@@ -1010,6 +1037,7 @@ func _process(delta: float) -> void:
 			paint()
 		else:
 			seen_ready_counts = game.skill_ready_counts.duplicate()
+			seen_cast_counts = game.skill_cast_counts.duplicate()
 			if auto_progress.enabled:
 				show_profile_unlocks()
 	if save_time >= 10:
@@ -1096,6 +1124,11 @@ func paint() -> void:
 		var frame := skill_cooldown_frames[i] if remaining > 0 else skill_idle_frames[i]
 		if button.get_theme_stylebox("disabled") != frame:
 			button.add_theme_stylebox_override("disabled",frame)
+		if seen_cast_counts[i] != game.skill_cast_counts[i]:
+			seen_cast_counts[i] = game.skill_cast_counts[i]
+			if button.visible and is_instance_valid(interface_fx):
+				var rect := button.get_global_rect()
+				interface_fx.burst(rect.get_center(),InterfaceFX.CombatVFX.ink(floori(i/3.0)),10,.53,i,rect)
 		if seen_ready_counts[i] != game.skill_ready_counts[i]:
 			seen_ready_counts[i] = game.skill_ready_counts[i]
 			if button.visible and not tray.in_tray:
@@ -1140,6 +1173,7 @@ func show_profile_unlocks(preview_level := 0) -> void:
 	var width := 550
 	var origin := (Vector2(frame_size)-Vector2(width,height))*.5
 	var card := UI.plate(profile_popup,Rect2(origin,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
+	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
 	UI.trim(card,Rect2(0,0,width,height),38)
 	UI.banner(card,Rect2(16,16,width-32,53))

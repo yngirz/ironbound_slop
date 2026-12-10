@@ -4,6 +4,7 @@ var target: ProgressBar
 var art: Texture2D
 var displayed := -1.0
 var phase := 0.0
+var fade_end := true
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -25,7 +26,7 @@ func strip(start: float, length: float, tint: Color) -> void:
 	draw_texture_rect_region(art,Rect2(2+start,2,length,size.y-4),source,tint)
 
 func fade_at(x: float, length: float, tail: float) -> float:
-	return smoothstep(0.0,tail,length-x)
+	return smoothstep(0.0,tail,length-x) if fade_end else 1.0
 
 func _draw() -> void:
 	if art == null:
@@ -42,7 +43,7 @@ func _draw() -> void:
 		glow = Color("#ff9d40")
 	elif art.resource_path.ends_with("progress_abyss.png"):
 		glow = Color("#bc77ff")
-	var tail := minf(26.0,maxf(3.0,length*.7))
+	var tail := minf(26.0,maxf(3.0,length*.7)) if fade_end else 0.0
 	var solid := maxf(0,length-tail)
 	if solid > 0:
 		draw_rect(Rect2(1,0,solid+1,size.y),Color(glow,.18))

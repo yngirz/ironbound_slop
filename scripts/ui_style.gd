@@ -263,7 +263,17 @@ static func skin() -> Theme:
 	result.set_constant("line_spacing","TooltipLabel",5)
 	return result
 
+static func reveal(card: Control) -> void:
+	card.pivot_offset = card.size*.5
+	card.scale = Vector2(.95,.95)
+	card.modulate.a = .0
+	var tween := card.create_tween().set_parallel()
+	tween.tween_property(card,"modulate:a",1.0,.15).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(card,"scale",Vector2.ONE,.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
 static func put(parent: Node, child: Control, area: Rect2) -> Control:
+	if child is ProgressBar:
+		child.mouse_filter = Control.MOUSE_FILTER_PASS
 	parent.add_child(child)
 	child.position = area.position
 	child.size = area.size

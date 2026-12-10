@@ -102,7 +102,7 @@ static func fresh() -> Dictionary:
 		"talentGold":filled(C.HERO_IDS.size(),0),
 		"talentPointsSpent":filled(C.HERO_IDS.size(),0),
 		"skills":filled(5,0), "knightExtra":filled(3,0), "priestSkills":filled(8,0), "gunnerSkills":filled(8,0),
-		"gear":filled(8,null), "priestGear":filled(8,null), "gunnerGear":filled(8,null), "bag":[],
+		"gear":filled(8,null), "priestGear":filled(8,null), "gunnerGear":filled(8,null), "bag":[], "bagSortByType":false, "bagSortMode":2, "bagUnsortedCells":{},
 		"fragments":filled(4,0), "catalysts":filled(4,0), "supplySlots":{},
 		"hp":600.0, "priestHP":420.0, "gunnerHP":480.0, "enemy":null, "enemies":[], "cycle":0.0, "rest":0.0,
 		"attempt":false, "attack":0.0, "enemyAttack":0.0, "hits":0, "time":0.0, "activeTime":0.0,
@@ -907,7 +907,18 @@ func move_inventory_stack(from: int, to: int, kind: String) -> bool:
 func move_seals(to: int) -> bool:
 	return move_inventory_stack(seal_cell(),to,"seal")
 
+func inventory_entry_key(entry: Dictionary) -> String:
+	return "%s:%d" % [entry.group,entry.stack] if entry.has("group") else "item:"+str(entry.id)
+
 func sort_inventory(by_type: bool) -> void:
+	if s.bagSortMode == 2 or s.bagUnsortedCells.is_empty():
+		s.bagUnsortedCells.clear()
+		var bag_cells_snapshot := bag_cells()
+		for position: int in bag_cells_snapshot:
+			var entry: Dictionary = bag_cells_snapshot[position]
+			s.bagUnsortedCells[inventory_entry_key(entry)] = position
+	s.bagSortMode = 1 if by_type else 0
+	s.bagSortByType = by_type
 	var supplies := supply_entries()
 	supplies.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if a.kind != b.kind:
@@ -927,6 +938,29 @@ func sort_inventory(by_type: bool) -> void:
 	for entry: Dictionary in supplies+s.bag:
 		set_cell(entry,index)
 		index += 1
+	changed()
+
+func restore_inventory_layout() -> void:
+	if s.bagSortMode == 2:
+		return
+	var entries := bag_cells().values()
+	var reserved := {}
+	var moved: Array[Dictionary] = []
+	for entry: Dictionary in entries:
+		var saved := int(s.bagUnsortedCells.get(inventory_entry_key(entry),-1))
+		if saved >= 0 and saved < capacity() and not reserved.has(saved):
+			set_cell(entry,saved)
+			reserved[saved] = true
+		else:
+			moved.append(entry)
+	var free := 0
+	for entry in moved:
+		while reserved.has(free):
+			free += 1
+		set_cell(entry,free)
+		free += 1
+	s.bagSortMode = 2
+	s.bagUnsortedCells.clear()
 	changed()
 
 func compatible(item: Dictionary, hero: int) -> bool:
