@@ -533,10 +533,10 @@ func draw_advanced(hero: int) -> void:
 	UI.banner(content,Rect2(10,41,600,33))
 	UI.heading(content,"ХАРАКТЕРИСТИКИ",Rect2(23,41,435,33),18,HORIZONTAL_ALIGNMENT_LEFT)
 	app.add_window_drag_handle(content,Rect2(10,41,600,33))
-	var back := UI.button(content,"",Rect2(479,42,123,31),func(): more_stats(false),17)
+	var back := UI.button(content,"",Rect2(453,40,149,35),func(): more_stats(false),17)
 	back.name = "BackToEquipment"
 	back.accessibility_name = "Назад"
-	UI.strong(UI.label(back,"‹ Назад",Rect2(0,-1,123,31),17,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "BackLabel"
+	UI.strong(UI.label(back,"‹ Назад",Rect2(0,0,149,35),17,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "BackLabel"
 	UI.plate(content,Rect2(10,78,600,116),Color("#321623d9"))
 	UI.plate(content,Rect2(19,86,75,100),UI.INK,UI.BORDER)
 	UI.picture(content,app.icon(C.PORTRAITS[hero]),Rect2(21,88,71,96),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
@@ -658,7 +658,7 @@ func close_slot() -> void:
 func draw_slot() -> void:
 	var hero: int = game.selected
 	head("%s  /  %s" % [C.SHORT[hero],C.slot_name(hero,slot)])
-	UI.button(content,"Назад",Rect2(518,7,82,23),close_slot,13)
+	UI.button(content,"Назад",Rect2(473,4,127,30),close_slot,15)
 	var old: Variant = game.gear(hero)[slot]
 	var items: Array = game.s.bag.filter(func(item): return item.slot == slot and game.compatible(item,hero))
 	items.sort_custom(func(a,b): return a.power > b.power if a.power != b.power else a.q > b.q)
@@ -1083,8 +1083,8 @@ func open_bag_equip(id: String, anchor: Vector2) -> void:
 	var heroes := compatible_bag_heroes(item)
 	var menu := bag_menu_frame(anchor,51+heroes.size()*47)
 	menu.name = "BagEquipChoices"
-	UI.button(menu,"‹ Назад",Rect2(8,8,79,31),func(): open_bag_menu(id,anchor),14)
-	UI.heading(menu,"ЭКИПИРОВАТЬ",Rect2(92,8,210,31),17)
+	UI.button(menu,"‹ Назад",Rect2(8,8,112,32),func(): open_bag_menu(id,anchor),15)
+	UI.heading(menu,"ЭКИПИРОВАТЬ",Rect2(126,8,178,32),16)
 	for index in range(heroes.size()):
 		var hero: int = heroes[index]
 		var worn: Variant = game.gear(hero)[item.slot]
@@ -1616,14 +1616,14 @@ func draw_party() -> void:
 		if recruited:
 			status = "Ур. %d · %s" % [game.hero_level(hero),"место %d" % (position+1) if position >= 0 else "в резерве"]
 		UI.label(card,status,Rect2(96,74,187,22),15,UI.DIM)
-		var select := UI.button(card,"Выбрать" if recruited or starter else "Открыть",Rect2(96,111,90,35),func():
-			if recruited:
-				pick(hero)
+		var select := UI.button(card,"Начать" if starter else ("В отряд" if recruited else "Открыть"),Rect2(96,111,105,35),func():
+			if starter or not recruited:
+				confirm_recruit(hero)
 			else:
-				confirm_recruit(hero),14)
-		select.name = ("SelectHero%d" if recruited else "RecruitHero%d") % hero
-		select.disabled = game.selected == hero if recruited else game.hero_choices() == 0
-		var inspect := UI.button(card,"Инфо",Rect2(192,111,90,35),func(): open_hero_info(hero),14)
+				choose_slot_for_hero(hero),14)
+		select.name = ("PlaceHero%d" if recruited and not starter else "RecruitHero%d") % hero
+		select.disabled = not starter and not recruited and game.hero_choices() == 0
+		var inspect := UI.button(card,"Инфо",Rect2(207,111,75,35),func(): open_hero_info(hero),14)
 		inspect.name = "InfoHero%d" % hero
 
 func synergy_role_name(role: String) -> String:
@@ -1784,6 +1784,28 @@ func confirm_recruit(hero: int) -> void:
 			if starter:
 				app.switch_page(0)
 			app.commit(),17).name = "ConfirmRecruitHero"
+
+func choose_slot_for_hero(hero: int) -> void:
+	if not game.available(hero) or game.s.starterPending:
+		return
+	var current: int = game.party_position(hero)
+	var frame := detail_frame("В отряд · "+C.SHORT[hero],322)
+	frame.name = "HeroSlotPicker"
+	UI.label(frame,"Выбери позицию героя",Rect2(22,55,486,33),16,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)
+	for position in range(C.PARTY_LIMIT):
+		var member: int = game.s.partySlots[position]
+		var locked: bool = position >= game.party_capacity()
+		var status: String = "Место закрыто" if locked else ("Пустое место" if member < 0 else C.SHORT[member])
+		if position == current:
+			status = "Текущая позиция"
+		elif member >= 0 and not locked:
+			status = ("Обмен с " if current >= 0 else "Заменить: ")+C.SHORT[member]
+		var portrait: Texture2D = app.icon(C.PORTRAITS[member]) if member >= 0 else null
+		var button := UI.button(frame,"%s   ·   %s" % [POSITION_NAMES[position],status],
+			Rect2(23,92+position*70,484,58),func(): assign_slot(position,hero),16,portrait)
+		button.name = "ChooseHeroSlot%d" % position
+		button.add_theme_constant_override("icon_max_width",38)
+		button.disabled = locked or position == current
 
 func select_party_slot(position: int) -> void:
 	var frame := detail_frame(POSITION_NAMES[position],462)
@@ -2075,7 +2097,7 @@ func draw_settings() -> void:
 	bubbles.value_changed.connect(func(value: float):
 		app.set_dialogue_scale(roundi(value))
 		bubble_percent.text = "%d%%" % app.dialogue_scale)
-	UI.button(content,"К снаряжению",Rect2(10,479,180,42),func(): app.switch_page(0),15)
+	UI.button(content,"Назад",Rect2(10,479,180,42),func(): app.switch_page(0),15)
 	UI.button(content,"Discord",Rect2(220,479,180,42),open_discord_settings,15).name = "DiscordSettings"
 	var debug_button := UI.button(content,"Дебаг",Rect2(430,479,180,42),func(): app.switch_page(6),15)
 	debug_button.name = "OpenDebug"

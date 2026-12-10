@@ -148,25 +148,49 @@ func draw_talent(rect: Rect2, mastery: int) -> void:
 		draw_circle(point,2.1,Color(tint,pulse),true,-1.0,true)
 
 func draw_frame_glint(rect: Rect2) -> void:
-	var loop := fposmod(clock*.17,1.0)
-	var points := [rect.position+Vector2(12,2),Vector2(rect.end.x-12,rect.position.y+2),
-		rect.end-Vector2(12,2),Vector2(rect.position.x+12,rect.end.y-2)]
-	var edge := mini(3,floori(loop*4))
-	var from: Vector2 = points[edge]
-	var to: Vector2 = points[(edge+1)%4]
-	var phase := fposmod(loop*4,1.0)
-	if edge % 2 == 1:
-		from.x = rect.end.x-2 if edge == 1 else rect.position.x+2
-		to.x = from.x
-	var point := from.lerp(to,phase)
-	var alpha := sin(phase*PI)*.90
-	var along := from.direction_to(to)
-	for i in range(8):
-		var length_px := (i+1)*6.0
-		draw_line(point-along*length_px,point+along*length_px,Color(GOLD,alpha*.27*(1.0-i/8.0)),2.0,true)
-	draw_circle(point,4.7,Color("#ffc461",alpha*.30),true,-1.0,true)
-	draw_line(point-along*12,point+along*12,Color("#fff1c6",alpha),1.8,true)
-	draw_line(point-along.orthogonal()*4,point+along.orthogonal()*4,Color("#fff0b7",alpha),1.2,true)
+	var inset := rect.grow(-3.0)
+	var corners := [inset.position,Vector2(inset.end.x,inset.position.y),
+		inset.end,Vector2(inset.position.x,inset.end.y)]
+	for edge in range(4):
+		var start: Vector2 = corners[edge]
+		var finish: Vector2 = corners[(edge+1)%4]
+		var axis := start.direction_to(finish)
+		var normal := axis.orthogonal()
+		# Two independent reflections per side, with a new position at each low point.
+		for band in range(2):
+			var seed := edge*19.0+band*7.0
+			var wave := clock/(1.77+edge*.29+band*.49)+fposmod(seed*.173,1.0)
+			var cycle := floorf(wave)
+			var phase := fposmod(wave,1.0)
+			var offset := gold_noise(seed+cycle*13.7)
+			var length_px := 14.0+28.0*gold_noise(seed+cycle*7.3+4.0)
+			var strength := pow(sin(phase*PI),2.6)*(.25+.35*offset)
+			var position := start.lerp(finish,.08+.84*offset)+axis*(phase-.5)*8.0
+			for i in range(-5,6):
+				var t := i/5.0
+				var fade := pow(maxf(0,1.0-absf(t)),1.6)*strength
+				var point := position+axis*(t*length_px)
+				var tint := Color("#b26529").lerp(Color("#ffe0a0"),1.0-absf(t))
+				draw_line(point-axis*2.7+normal,point+axis*2.7+normal,Color(tint,fade*.65),2.1,true)
+				draw_line(point-axis*2.2,point+axis*2.2,Color("#fff0bf",fade*.74),.85,true)
+		var flicker := clock/(1.15+edge*.31)+edge*.37
+		var cycle := floorf(flicker)
+		var phase := fposmod(flicker,1.0)
+		var locus := gold_noise(cycle*23.9+edge*15.3)
+		var point := start.lerp(finish, .035+.93*locus)
+		var alpha := pow(sin(phase*PI),8.0)
+		if alpha > .025:
+			var size_px := (4.0+4.0*locus)*sqrt(alpha)
+			draw_circle(point,5.0,Color("#f9a442",alpha*.24),true,-1.0,true)
+			draw_line(point-axis*size_px,point+axis*size_px,Color("#fff3c9",alpha),1.25,true)
+			draw_line(point-normal*size_px*.56,point+normal*size_px*.56,Color("#ffe290",alpha*.83),1.05,true)
+			for i in range(2):
+				var mote := point+axis*(i*2-1)*(3.0+6.0*phase)+normal*(2.0+5.0*phase)
+				draw_circle(mote,.7,Color("#ffce78",alpha*.65),true,-1.0,true)
+
+
+func gold_noise(seed: float) -> float:
+	return fposmod(sin(seed*12.9898+7.13)*43758.5453,1.0)
 
 
 func draw_hover(rect: Rect2, tint: Color, disabled: bool) -> void:

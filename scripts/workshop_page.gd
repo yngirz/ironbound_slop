@@ -157,7 +157,7 @@ func draw_market() -> void:
 	UI.picture(self,MARKET_ICON,Rect2(21,434,62,62))
 	UI.heading(self,"Снаряжение",Rect2(93,430,258,33),20,HORIZONTAL_ALIGNMENT_LEFT)
 	UI.label(self,"Выбери тип и редкость. Сила случайная.",Rect2(93,469,302,28),14,UI.DIM)
-	UI.button(self,"К снаряжению ›",Rect2(410,450,184,38),func(): pages.select_workshop(MARKET_GEAR),15).name = "MarketGear"
+	UI.button(self,"Выбрать предмет ›",Rect2(410,450,184,38),func(): pages.select_workshop(MARKET_GEAR),15).name = "MarketGear"
 
 func supply_button(kind: String, quality: int, price: int, area: Rect2) -> void:
 	var button := UI.button(self,"Купить · "+price_text(price),area,func():
@@ -175,7 +175,7 @@ func draw_recipe(craft: bool) -> void:
 	var slot: int = pages.workshop_slot
 	var hero: int = pages.workshop_hero if game.available(pages.workshop_hero) else 0
 	if not craft:
-		UI.button(self,"‹ Магазин",Rect2(14,40,130,30),func(): pages.select_workshop(MARKET),15)
+		UI.button(self,"‹ Назад",Rect2(14,38,132,34),func(): pages.select_workshop(MARKET),15)
 	UI.label(self,"Выбери редкость, затем тип предмета.",Rect2(14 if craft else 155,40,435,30),16,UI.TEXT)
 	var tab_width := 594.0/float(max_quality+1)
 	for index in range(max_quality+1):
