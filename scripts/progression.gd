@@ -34,7 +34,7 @@ const BOSS_RARITY := [1.0,1.0,.32,.08]
 const HIGH_RARITY_THRESHOLDS := [1.875,.875,.375,.125,0.]
 const RARITY_POWER := [1.0,1.5,2.0,2.5,3.5,4.8,6.5]
 const EQUIPMENT_DROP_SCALE := 1.0/3.0
-const EQUIPMENT_DROP_REDUCTION := .75
+const EQUIPMENT_DROP_REDUCTION := .375
 const BAG_TAB_SIZE := 70
 const BAG_TAB_LIMIT := 3
 const STACK_LIMIT := 99
@@ -114,7 +114,7 @@ static func fresh() -> Dictionary:
 		"cast":0.0, "castKind":0, "castTarget":0, "bolt":0.0, "boltCD":0.0, "gunnerShot":0.0,
 		"gunnerAnim":0.0, "gunnerKind":0, "hardcore":false, "hardcoreUnlocked":false,"hell":false,
 		"farmLock":false, "retryZone":-1, "retryRemaining":0.0, "abyss":false,"abyssActive":false,"abyssElapsed":0.0,"abyssWave":0,
-		"abyssBest":0.0,"abyssBestBosses":0,"profileXp":0,"profileXpFraction":0.0,
+		"abyssBest":0.0,"abyssBestBosses":0,"profileXp":0,"profileXpFraction":0.0,"priestCostume":0,
 		"profileTutorialSeen":0,"profileUnlockFloor":0,
 		"wipeMarksNormal":filled(C.ZONES.size(),-1.0),"wipeMarksHardcore":filled(C.ZONES.size(),-1.0),
 		"wipeMarksHell":filled(C.ZONES.size(),-1.0),"wipeMarkerVersion":1,
@@ -1068,7 +1068,11 @@ func set_item_pinned(id: String, pinned: bool) -> bool:
 		item.erase("pinned")
 	return true
 
-func sell_bag(ids: Array = []) -> int:
+func apply_inventory_sort() -> void:
+	if s.bagSortMode in [0,1]:
+		sort_inventory(s.bagSortMode == 1)
+
+func sell_bag(ids: Array = [], sort_after := true) -> int:
 	var value := 0
 	var count := 0
 	var retained := []
@@ -1082,6 +1086,8 @@ func sell_bag(ids: Array = []) -> int:
 		return 0
 	s.gold += value
 	s.bag = retained
+	if sort_after:
+		apply_inventory_sort()
 	record_progress("sold",{"gold":value,"count":count})
 	log_entry("Продано предметов: %d" % count)
 	return count
@@ -1238,7 +1244,7 @@ func salvage_quote(ids: Array) -> Dictionary:
 			quote.fragments[material] += FRAGMENTS_FROM_ITEM[material]+2*(quality-material)
 	return quote
 
-func salvage_equipment(quote: Dictionary) -> bool:
+func salvage_equipment(quote: Dictionary, sort_after := true) -> bool:
 	var current := salvage_quote(quote.ids)
 	if current.ids.is_empty() or current != quote or s.gold < current.gold:
 		return false
@@ -1247,6 +1253,8 @@ func salvage_equipment(quote: Dictionary) -> bool:
 	for quality in range(4):
 		s.fragments[quality] += current.fragments[quality]
 	bag_cells()
+	if sort_after:
+		apply_inventory_sort()
 	record_progress("salvaged",{"count":current.ids.size(),"gold":current.gold,"fragments":current.fragments},true)
 	log_entry("Разобрано предметов: %d" % current.ids.size())
 	return true

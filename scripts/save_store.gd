@@ -253,6 +253,13 @@ func install(game, raw: Dictionary) -> bool:
 		data[resource] = clean_array(raw.get(resource),data[resource])
 		for quality in range(4):
 			data[resource][quality] = clampi(data[resource][quality],0,1_000_000_000)
+	data.bagSortMode = clampi(int(data.bagSortMode),0,2)
+	var unsorted: Variant = raw.get("bagUnsortedCells")
+	if unsorted is Dictionary:
+		for key in unsorted.keys().slice(0,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT):
+			var cell := int(safe_number(unsorted[key],-1))
+			if key is String and cell >= 0 and cell < Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT:
+				data.bagUnsortedCells[key] = cell
 	var supply_slots: Variant = raw.get("supplySlots")
 	if supply_slots is Dictionary:
 		for key in ["seal","fragments0","fragments1","fragments2","fragments3","catalysts0","catalysts1","catalysts2","catalysts3"]:
@@ -417,6 +424,8 @@ func install(game, raw: Dictionary) -> bool:
 	if not raw.has("profileXp"):
 		data.profileXp = data.total+24*data.friend_records.bosses
 	data.profileXp = clampi(data.profileXp,0,Progress.PROFILE_XP_CAP)
+	var wardrobe_level := maxi(1,floori((1.0+sqrt(1.0+float(data.profileXp)/12.5))*.5))
+	data.priestCostume = clampi(data.priestCostume,0,2 if wardrobe_level >= 7 else (1 if wardrobe_level >= 3 else 0))
 	data.profileXpFraction = clampf(safe_number(raw.get("profileXpFraction"),0.0),0.0,0.999999999)
 	if not raw.has("profileUnlockFloor") and data.total > 0:
 		data.profileUnlockFloor = 12

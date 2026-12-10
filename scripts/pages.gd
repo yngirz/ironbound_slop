@@ -31,6 +31,10 @@ const MAP_EMBLEMS := [
 const GEAR_HEIGHT := 536
 const BAG_CELL_SIZE := 52
 const TALENT_HERO_NAMES := {C.GUNNER:"Стрелок",C.SUCCUBUS:"Суккуб",C.RUNEMAGE:"Руновед"}
+const Wardrobe = preload("res://scripts/wardrobe.gd")
+const LEGACY_JEWELS = preload("res://assets/legacy_jewels.png")
+const LEGACY_PENTAGON := [Vector2(64,2),Vector2(126,46),Vector2(101,121),Vector2(26,121),Vector2(2,46)]
+static var legacy_badges: Dictionary = {}
 const LEGACY_TIERS := ["I","II","III","IV"]
 const POSITION_NAMES := ["I · Передняя линия","II · Вторая линия","III · Третья линия"]
 const HERO_BIOS = [
@@ -88,8 +92,8 @@ var inventory_blocker: Control
 var confirm: ConfirmationDialog
 var confirmation: Callable
 var legacy_popup: Panel
-var legacy_scroll: ScrollContainer
-var legacy_offset := 0
+var legacy_camera := Vector2.ZERO
+var legacy_zoom := .74
 var detail_popup: Panel
 
 func _ready() -> void:
@@ -162,7 +166,7 @@ func refresh(force := false) -> void:
 	else:
 		match page:
 			0:
-				fields = [advanced,game.selected,game.hero_level(game.selected),data.meta,game.gear(game.selected),game.points(game.selected),data.partySlots,data.relics,data.relicSlots]
+				fields = [advanced,game.selected,game.hero_level(game.selected),data.meta,game.gear(game.selected),game.points(game.selected),data.partySlots,data.relics,data.relicSlots,data.priestCostume]
 				if advanced:
 					fields.append_array([data.partySlots,game.experience(game.selected),data.total,data.skills,data.knightExtra,
 						game.TALENT_KEYS.map(func(key): return data[key]),game.selected == C.ASSASSIN and data.dodgeBuff > 0,game.noon_rage > 0])
@@ -332,7 +336,7 @@ func hero_picker(top := 7, tall := false, show_portrait := true) -> void:
 		var title: String = TALENT_HERO_NAMES.get(hero,C.SHORT[hero]) if page == 1 else C.SHORT[hero]
 		if page == 1:
 			title += "  ·  %d оч." % game.points(hero)
-		var picture: Texture2D = app.icon(C.PORTRAITS[hero]) if show_portrait else null
+		var picture: Texture2D = app.hero_portrait(hero) if show_portrait else null
 		var button := UI.button(content,title,Rect2(13+index*width,top,width-6,height),func(): pick(hero),17 if tall else 16,null if tall else picture)
 		if tall:
 			button.add_theme_stylebox_override("pressed",UI.red_bar())
@@ -461,7 +465,7 @@ func draw_gear() -> void:
 	var portrait_area := Rect2(123,135,374,382)
 	var portrait_frame := UI.plate(content,portrait_area,UI.WINE,UI.GOLD)
 	portrait_frame.add_theme_stylebox_override("panel",UI.slate_box(UI.GOLD_EDGE))
-	var portrait := app.icon(C.PORTRAITS[hero]) as Texture2D
+	var portrait: Texture2D = app.hero_portrait(hero)
 	var frame := portrait_area.grow(-6)
 	var crop := Control.new()
 	crop.clip_contents = true
@@ -506,6 +510,9 @@ func draw_gear() -> void:
 	portrait_trim.z_index = 2
 	UI.put(content,portrait_trim,portrait_area)
 	UI.trim(portrait_trim,Rect2(Vector2.ZERO,portrait_area.size),39)
+	var costume := UI.button(content,"Костюм",Rect2(388,437,99,29),func(): open_wardrobe(hero),14)
+	costume.name = "HeroCostume"
+	costume.z_index = 5
 	for i in range(GEAR_ORDER.size()):
 		var index: int = GEAR_ORDER[i]
 		var x := 19 if i%2 == 0 else 505
@@ -539,7 +546,7 @@ func draw_advanced(hero: int) -> void:
 	UI.strong(UI.label(back,"‹ Назад",Rect2(0,0,149,35),17,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "BackLabel"
 	UI.plate(content,Rect2(10,78,600,116),Color("#321623d9"))
 	UI.plate(content,Rect2(19,86,75,100),UI.INK,UI.BORDER)
-	UI.picture(content,app.icon(C.PORTRAITS[hero]),Rect2(21,88,71,96),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	UI.picture(content,app.hero_portrait(hero),Rect2(21,88,71,96),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	UI.heading(content,C.HEROES[hero],Rect2(111,88,485,32),25,HORIZONTAL_ALIGNMENT_LEFT)
 	var role := UI.strong(UI.label(content,C.HERO_CLASSES[hero],Rect2(112,126,320,25),18,C.HERO_COLORS[hero]))
 	role.name = "SquadClass"
@@ -827,7 +834,7 @@ func respec() -> void:
 	var hero: int = game.selected
 	var frame := detail_frame("СБРОС ТАЛАНТОВ",310,true)
 	frame.name = "TalentResetConfirmation"
-	UI.picture(frame,app.icon(C.PORTRAITS[hero]),Rect2(56,65,58,58),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	UI.picture(frame,app.hero_portrait(hero),Rect2(56,65,58,58),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	UI.heading(frame,C.HEROES[hero],Rect2(128,65,348,30),21,HORIZONTAL_ALIGNMENT_LEFT)
 	UI.label(frame,"Все ранги талантов будут сброшены бесплатно.",Rect2(128,94,352,29),15,UI.TEXT)
 	var refund := UI.plate(frame,Rect2(56,139,418,86),UI.INK,UI.BORDER,2)
@@ -1090,7 +1097,7 @@ func open_bag_equip(id: String, anchor: Vector2) -> void:
 		var worn: Variant = game.gear(hero)[item.slot]
 		var row := UI.button(menu,"",Rect2(8,43+index*47,302,43),func(): equip_from_bag(id,hero),15)
 		row.name = "BagEquipHero%d" % hero
-		UI.picture(row,app.icon(C.PORTRAITS[hero]) if worn == null else app.gear_icon(hero,item.slot,worn),Rect2(6,5,33,33),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+		UI.picture(row,app.hero_portrait(hero) if worn == null else app.gear_icon(hero,item.slot,worn),Rect2(6,5,33,33),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 		UI.strong(UI.label(row,C.HEROES[hero],Rect2(47,2,247,20),15,C.HERO_COLORS[hero]))
 		var current := "Сейчас · пустой слот" if worn == null else "%s · +%d" % [worn.name,worn.power]
 		var current_label := UI.label(row,current,Rect2(47,22,247,18),13,UI.DIM if worn == null else C.RARITY_COLORS[worn.q])
@@ -1259,7 +1266,7 @@ func confirm_sale(ids: Array, expected: int, whole_bag: bool) -> void:
 		open_sale(ids,whole_bag)
 		return
 	var effects := snapshot_trade_effects(items,false)
-	game.sell_bag(ids)
+	game.sell_bag(ids,false)
 	for id in ids:
 		sale_selection.erase(id)
 	close_detail_popup()
@@ -1551,7 +1558,7 @@ func draw_party() -> void:
 		var box := UI.plate(content,Rect2(x,45,196,105),UI.SOFT_INK,color)
 		UI.strong(UI.label(box,POSITION_NAMES[position],Rect2(7,6,182,23),14,color,HORIZONTAL_ALIGNMENT_CENTER))
 		var title: String = "Открой ещё героя" if locked else ("Пустое место" if hero < 0 else C.SHORT[hero]+" · Ур. %d" % game.hero_level(hero))
-		var slot_button := UI.button(box,title,Rect2(7,33,182,59),func(): select_party_slot(position),15,app.icon(C.PORTRAITS[hero]) if hero >= 0 else null)
+		var slot_button := UI.button(box,title,Rect2(7,33,182,59),func(): select_party_slot(position),15,app.hero_portrait(hero) if hero >= 0 else null)
 		slot_button.name = "PartySlot%d" % position
 		slot_button.disabled = locked
 		slot_button.add_theme_constant_override("icon_max_width",36)
@@ -1607,11 +1614,14 @@ func draw_party() -> void:
 		var position: int = game.party_position(hero)
 		var color: Color = C.HERO_COLORS[hero]
 		card.add_theme_stylebox_override("panel",UI.stone_box(UI.SOFT_INK,color if position >= 0 else UI.BORDER))
-		var portrait := UI.picture(card,app.icon(C.PORTRAITS[hero]),Rect2(6,6,84,150),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+		var portrait := UI.picture(card,app.hero_portrait(hero),Rect2(6,6,84,150),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 		if not recruited and not starter:
 			portrait.modulate = Color("#a298aa")
-		UI.strong(UI.label(card,C.HEROES[hero],Rect2(96,13,187,25),16,UI.GOLD))
-		UI.label(card,C.HERO_CLASSES[hero],Rect2(96,43,187,23),14,color)
+		var identity := UI.strong(UI.label(card,C.ROSTER_TITLES[hero],Rect2(96,7,187,42),15,UI.GOLD))
+		identity.name = "HeroIdentity%d" % hero
+		identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		identity.tooltip_text = C.ROSTER_TITLES[hero]
+		UI.label(card,C.HERO_CLASSES[hero],Rect2(96,50,187,21),13,color)
 		var status: String = "Доступен для старта" if starter else "Открытие · 1 очко"
 		if recruited:
 			status = "Ур. %d · %s" % [game.hero_level(hero),"место %d" % (position+1) if position >= 0 else "в резерве"]
@@ -1800,7 +1810,7 @@ func choose_slot_for_hero(hero: int) -> void:
 			status = "Текущая позиция"
 		elif member >= 0 and not locked:
 			status = ("Обмен с " if current >= 0 else "Заменить: ")+C.SHORT[member]
-		var portrait: Texture2D = app.icon(C.PORTRAITS[member]) if member >= 0 else null
+		var portrait: Texture2D = app.hero_portrait(member) if member >= 0 else null
 		var button := UI.button(frame,"%s   ·   %s" % [POSITION_NAMES[position],status],
 			Rect2(23,92+position*70,484,58),func(): assign_slot(position,hero),16,portrait)
 		button.name = "ChooseHeroSlot%d" % position
@@ -1824,7 +1834,7 @@ func select_party_slot(position: int) -> void:
 		var status: String = " · закрыт"
 		if game.available(hero):
 			status = " · место %d" % (current+1) if current >= 0 else " · в резерве"
-		var button := UI.button(list,C.SHORT[hero]+status,Rect2(hero%2*244,floori(hero/2.0)*66,240,57),func(): assign_slot(position,hero),15,app.icon(C.PORTRAITS[hero]))
+		var button := UI.button(list,C.SHORT[hero]+status,Rect2(hero%2*244,floori(hero/2.0)*66,240,57),func(): assign_slot(position,hero),15,app.hero_portrait(hero))
 		button.name = "AssignHero%d" % hero
 		button.disabled = not game.available(hero) or current == position
 		button.add_theme_constant_override("icon_max_width",32)
@@ -1842,7 +1852,7 @@ func open_hero_info(hero: int) -> void:
 	frame.name = "HeroInfo"
 	var role_color: Color = C.HERO_COLORS[hero]
 	UI.plate(frame,Rect2(13,66,182,214),UI.INK,role_color)
-	var portrait := UI.picture(frame,app.icon(C.PORTRAITS[hero]),Rect2(16,69,176,208),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	var portrait := UI.picture(frame,app.hero_portrait(hero),Rect2(16,69,176,208),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	portrait.name = "HeroInfoPortrait"
 	UI.trim(frame,Rect2(13,66,182,214),25)
 	UI.plate(frame,Rect2(13,289,182,198),UI.SOFT_INK,UI.BORDER)
@@ -1867,53 +1877,49 @@ func open_hero_info(hero: int) -> void:
 
 func draw_legacy() -> void:
 	head("НАСЛЕДИЕ")
-	var scroll := ScrollContainer.new()
-	scroll.name = "LegacyScroll"
-	legacy_scroll = scroll
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
-	scroll.follow_focus = true
-	UI.put(content,scroll,Rect2(10,41,601,451))
-	var scrollbar := scroll.get_v_scroll_bar()
-	scrollbar.custom_minimum_size.x = 14
-	scrollbar.add_theme_stylebox_override("scroll",UI.stone_box(Color("#180f18"),UI.BORDER))
-	scrollbar.add_theme_stylebox_override("grabber",UI.stone_box(Color("#885838"),UI.GOLD,2))
-	scrollbar.add_theme_stylebox_override("grabber_highlight",UI.stone_box(Color("#a36d42"),UI.GOLD,2))
-	scrollbar.add_theme_stylebox_override("grabber_pressed",UI.stone_box(Color("#b9804c"),UI.GOLD,2))
-	scrollbar.value_changed.connect(func(value): legacy_offset = roundi(value))
-	var previous_offset := legacy_offset
-	scroll.set_deferred("scroll_vertical",previous_offset)
-	var grid := Control.new()
-	grid.custom_minimum_size = Vector2(581,880)
-	scroll.add_child(grid)
-	for node_tier in range(LEGACY_TIERS.size()):
-		var top := node_tier*220
-		var row := UI.plate(grid,Rect2(0,top,581,208),UI.INK)
-		row.add_theme_stylebox_override("panel",UI.gradient_box(Color("#381626"),UI.INK,UI.BORDER,2))
-		UI.heading(row,"Ступень "+LEGACY_TIERS[node_tier],Rect2(10,13,561,31),23)
-		var i := 0
-		for key in C.LEGACY:
-			var definition: Array = C.LEGACY[key]
-			var current: int = game.legacy_rank(key,node_tier)
-			var limit := C.legacy_limit(key,node_tier)
-			var locked: bool = node_tier > 0 and game.legacy_rank(key,node_tier-1) < C.legacy_required(key,node_tier)
-			var button := UI.button(row,"",Rect2(8+i*95,57,88,88),func(): confirm_legacy(key,node_tier))
-			button.name = "Legacy%s%d" % [key,node_tier]
-			button.tooltip_text = "%s · %s\n%s" % [definition[0],LEGACY_TIERS[node_tier],C.legacy_effect(key,node_tier)]
-			var color := Color("#725b64") if locked else Color(definition[7])
-			button.add_theme_stylebox_override("normal",UI.gradient_box(Color("#39202d"),UI.INK,color,2))
-			var emblem := UI.picture(button,legacy_icon(key),Rect2(25,6,38,38))
-			if locked:
-				emblem.modulate = Color("#a18190")
-			UI.strong(UI.label(button,["Золото","Опыт","Добыча","Сумка","Отряд","Скорость"][i],Rect2(3,47,82,17),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
-			UI.label(button,"🔒  %d/%d" % [current,limit] if locked else "%d/%d" % [current,limit],Rect2(3,66,82,17),14,color,HORIZONTAL_ALIGNMENT_CENTER)
-			i += 1
-	UI.plate(content,Rect2(10,500,600,25),UI.INK)
-	UI.label(content,"Колесо мыши или полоса справа · ступени I–IV",Rect2(18,500,584,25),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+	var tree := preload("res://scripts/legacy_tree.gd").new()
+	tree.name = "LegacyTree"
+	tree.pages = self
+	tree.camera = legacy_camera
+	tree.zoom = legacy_zoom
+	tree.position = Vector2(11,42)
+	tree.size = Vector2(598,483)
+	content.add_child(tree)
+	UI.trim(content,Rect2(10,41,600,485),29)
 
 func legacy_icon(key: String) -> Texture2D:
-	var art: Variant = C.LEGACY[key][6]
-	return app.tab_icon(art) if art is int else app.icon(art)
+	var index := C.LEGACY.keys().find(key)
+	return legacy_jewel(index)
+
+func legacy_jewel(index: int) -> Texture2D:
+	if legacy_badges.has(index):
+		return legacy_badges[index]
+	var atlas := LEGACY_JEWELS.get_image()
+	var cell := atlas.get_size()/Vector2i(4,2)
+	var crop := atlas.get_region(Rect2i(Vector2i(index%4,floori(index/4.0))*cell,cell))
+	crop.resize(128,128,Image.INTERPOLATE_LANCZOS)
+	crop.convert(Image.FORMAT_RGBA8)
+	var pentagon := PackedVector2Array(LEGACY_PENTAGON)
+	for y in range(128):
+		for x in range(128):
+			if not Geometry2D.is_point_in_polygon(Vector2(x+.5,y+.5),pentagon):
+				crop.set_pixel(x,y,Color.TRANSPARENT)
+	var texture := ImageTexture.create_from_image(crop)
+	legacy_badges[index] = texture
+	return texture
+
+func open_wardrobe(hero: int) -> void:
+	var frame := detail_frame("Гардероб · "+C.SHORT[hero],488 if hero == C.PRIEST else 252)
+	frame.name = "WardrobeFrame"
+	if hero != C.PRIEST:
+		UI.heading(frame,"Гардероб в разработке",Rect2(26,103,478,54),24)
+		return
+	var wardrobe := Wardrobe.new()
+	wardrobe.name = "Wardrobe"
+	wardrobe.pages = self
+	wardrobe.position = Vector2(9,61)
+	wardrobe.size = Vector2(512,414)
+	frame.add_child(wardrobe)
 
 func confirm_legacy(key: String, tier: int) -> void:
 	close_legacy_popup()
@@ -2373,7 +2379,7 @@ func complete_workshop(kind: String, order: Dictionary) -> void:
 		"salvage":
 			var items: Array = game.s.bag.filter(func(item): return item.id in order.ids)
 			var effects := snapshot_trade_effects(items,true)
-			if game.salvage_equipment(order):
+			if game.salvage_equipment(order,false):
 				result = "Получено осколков: %d" % int(order.fragments.reduce(func(count,amount): return count+amount,0))
 				salvage_selection.clear()
 				finish_inventory_trade(order.ids,effects,true,result)
@@ -2419,24 +2425,13 @@ func animate_inventory_sort(before: Dictionary) -> void:
 		tween.tween_property(cell,"modulate:a",1.0,.24).set_delay(delay)
 		tween.chain().tween_callback(func(): cell.z_index = 0)
 
-func finish_inventory_trade(ids: Array, effects: Array[Dictionary], salvage: bool, result := "") -> void:
+func finish_inventory_trade(_ids: Array, effects: Array[Dictionary], salvage: bool, result := "") -> void:
 	inventory_animation = true
 	var before := inventory_positions()
-	var prefix := "SalvageItem_" if salvage else "SaleItem_"
-	for cell in content.find_children("*","Control",true,false):
-		var id: String = cell.get_meta("gear_fx_id","")
-		var cell_name := String(cell.name)
-		if cell_name.begins_with(prefix):
-			id = cell_name.trim_prefix(prefix)
-		if id not in ids or not cell.is_visible_in_tree():
-			continue
-		if cell is BaseButton:
-			cell.disabled = true
-		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.tooltip_text = ""
-		for child in cell.get_children():
-			if child is CanvasItem:
-				child.hide()
+	for i in range(effects.size()):
+		var cell: Variant = effects[i].get("cell")
+		if is_instance_valid(cell):
+			get_tree().create_timer(.11+i*.043).timeout.connect(func(): empty_trade_cell(cell))
 	var blocker := Control.new()
 	inventory_blocker = blocker
 	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2449,13 +2444,28 @@ func finish_inventory_trade(ids: Array, effects: Array[Dictionary], salvage: boo
 	if is_instance_valid(blocker):
 		blocker.queue_free()
 	inventory_animation = false
-	if game.s.bagSortMode != 2:
-		game.sort_inventory(game.s.bagSortMode == 1)
+	if page == 2:
+		workshop_mode = -1
+		bag_log = false
+		sale_selection.clear()
+		salvage_selection.clear()
+	game.apply_inventory_sort()
 	app.commit()
 	if page == 2 and is_visible_in_tree():
 		animate_inventory_sort(before)
 		if not result.is_empty():
 			show_workshop_effect(result,UI.GOLD,"salvage")
+
+func empty_trade_cell(cell: Control) -> void:
+	if not is_instance_valid(cell) or cell.is_queued_for_deletion():
+		return
+	if cell is BaseButton:
+		cell.disabled = true
+	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.tooltip_text = ""
+	for child in cell.get_children():
+		if child is CanvasItem:
+			child.hide()
 
 func snapshot_trade_effects(items: Array, salvage: bool) -> Array[Dictionary]:
 	var centers := {}
@@ -2465,13 +2475,16 @@ func snapshot_trade_effects(items: Array, salvage: bool) -> Array[Dictionary]:
 			continue
 		var cell_name := String(node.name)
 		if cell_name.begins_with(prefix):
-			centers[cell_name.trim_prefix(prefix)] = node.get_global_rect().get_center()
+			centers[cell_name.trim_prefix(prefix)] = node
 		elif not salvage and node.has_meta("gear_fx_id"):
-			centers[node.get_meta("gear_fx_id")] = node.get_global_rect().get_center()
+			centers[node.get_meta("gear_fx_id")] = node
 	var entries: Array[Dictionary] = []
 	for item: Dictionary in items:
 		if centers.has(item.id):
-			entries.append(trade_effect_entry(item,centers[item.id]))
+			var cell: Control = centers[item.id]
+			var effect := trade_effect_entry(item,cell.get_global_rect().get_center())
+			effect.cell = cell
+			entries.append(effect)
 			if entries.size() >= 24:
 				return entries
 	var extra := mini(items.size()-entries.size(),mini(5,24-entries.size()))

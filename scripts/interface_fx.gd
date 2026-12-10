@@ -106,7 +106,7 @@ func _draw() -> void:
 		return
 	if is_instance_valid(frame):
 		draw_frame_glint(frame.get_global_rect())
-	if is_instance_valid(hovered) and hovered.is_visible_in_tree():
+	if is_instance_valid(hovered) and hovered.is_visible_in_tree() and not hovered.has_meta("own_hover_fx"):
 		draw_hover(hovered.get_global_rect(),accent(hovered),hovered is BaseButton and hovered.disabled)
 	for link in talent_lights:
 		var talent := link.get_ref() as Control
@@ -249,14 +249,17 @@ func draw_trade(order: Dictionary) -> void:
 		var t := time/.68
 		var center: Vector2 = item.center
 		var tint: Color = item.tint
+		if time < .11 and is_instance_valid(item.get("cell")):
+			draw_circle(center,23,Color(tint,sin(time/.11*PI*.5)*.24),true,-1.0,true)
+			continue
 		if order.salvage:
 			var size_px: Vector2 = item.art.get_size()/4
 			for j in range(16):
 				var tile := Vector2(j%4,j/4)
-				var offset := (tile-Vector2(1.5,1.5))*9
+				var offset := (tile-Vector2(1.5,1.5))*11
 				var scatter := (offset+Vector2.from_angle(j*2.399963)*9)*2.3*t
 				var point := center+offset+scatter+Vector2(0,25*t*t)
-				draw_texture_rect_region(item.art,Rect2(point-Vector2(4,4),Vector2(8,8)),
+				draw_texture_rect_region(item.art,Rect2(point-Vector2(5.5,5.5),Vector2(11,11)),
 					Rect2(tile*size_px,size_px),Color(tint.lerp(Color.WHITE,.70),pow(1-t,1.05)))
 		else:
 			var fade := pow(1-t,1.1)

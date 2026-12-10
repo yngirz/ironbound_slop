@@ -514,7 +514,7 @@ func refresh_data() -> void:
 				details.text = "Введи код друга и выбери его в списке.\nСвой код можно скопировать в профиле."
 			else:
 				var profile: Dictionary = friend.profile
-				avatar.texture = avatar_crop(profile.avatar)
+				avatar.texture = avatar_crop(profile.avatar,int(profile.get("costume",0)))
 				details.text = friend_markup(friend)
 		DIRECT:
 			fill_contacts(contacts,selected_peer)
@@ -524,7 +524,7 @@ func refresh_data() -> void:
 				details.text = "Выбери друга для личного чата."
 			else:
 				var profile: Dictionary = friend.profile
-				avatar.texture = avatar_crop(profile.avatar)
+				avatar.texture = avatar_crop(profile.avatar,int(profile.get("costume",0)))
 				details.text = profile.nick+" · "+social.status_of(selected_peer)
 				if not String(profile.status).is_empty():
 					details.text += "\n"+profile.status
@@ -577,11 +577,16 @@ func refresh_data() -> void:
 			if not social.trades.notice.is_empty():
 				feedback.text = social.trades.notice
 
-func avatar_crop(hero: int) -> AtlasTexture:
-	var portrait: Texture2D = app.icon(C.PORTRAITS[hero])
-	var side := minf(portrait.get_width(),portrait.get_height())
+func avatar_crop(hero: int, costume := -1) -> AtlasTexture:
+	var portrait: Texture2D = app.hero_portrait(hero,costume)
+	var region := Rect2(Vector2.ZERO,portrait.get_size())
+	var texture := portrait
+	if portrait is AtlasTexture:
+		region = portrait.region
+		texture = portrait.atlas
+	var side := minf(region.size.x,region.size.y)
 	var crop := AtlasTexture.new()
-	crop.atlas = portrait
-	crop.region = Rect2((portrait.get_width()-side)*.5,0,side,side)
+	crop.atlas = texture
+	crop.region = Rect2(region.position+Vector2((region.size.x-side)*.5,0),Vector2(side,side))
 	crop.filter_clip = true
 	return crop

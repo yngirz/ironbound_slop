@@ -88,8 +88,11 @@ var notice: Label
 var notice_panel: Panel
 var xp_bar: ProgressBar
 var summon: Button
+var summon_hint: Panel
+var summon_hint_text: Label
+var summon_hover_time := 0.0
 var farm: Button
-var farm_icon: TextureRect
+var farm_icon: Control
 var farm_stop: Label
 var retry_card: Panel
 var retry_caption: Label
@@ -101,6 +104,7 @@ var settings: Button
 var tabs: Control
 var game_frame: Panel
 var compact := false
+var compact_tween: Tween
 var zoom := DEFAULT_ZOOM
 var frame_size := Vector2i.ZERO
 var tick_time := 0.0
@@ -195,6 +199,13 @@ func show_offline_summary(report: Dictionary) -> void:
 	add_child(summary)
 	summary.show_rewards(self,report)
 
+func hero_portrait(hero: int, costume := -1) -> Texture2D:
+	var base := icon(C.PORTRAITS[hero])
+	if hero != C.PRIEST:
+		return base
+	var selected_costume := int(game.s.priestCostume) if costume < 0 else costume
+	return Pages.Wardrobe.portrait(clampi(selected_costume,0,2),base)
+
 func icon(file: String) -> Texture2D:
 	if not textures.has(file):
 		if file.begins_with("talent_duo_") and file != "talent_duo_atlas":
@@ -266,9 +277,9 @@ func construct() -> void:
 	collapse = UI.button(arena,"Меню",Rect2(399,8,62,29),toggle_compact,15)
 	settings = UI.button(arena,"Настройки",Rect2(465,8,87,29),func(): switch_page(7),14)
 	settings.name = "Settings"
-	var minimize := UI.button(arena,"−",Rect2(556,8,27,29),func(): tray.minimize(),18)
+	var minimize := UI.button(arena,"−",Rect2(556,8,27,29),toggle_compact,18)
 	minimize.name = "MinimizeGame"
-	minimize.tooltip_text = "Свернуть в трей"
+	minimize.tooltip_text = "Свернуть или раскрыть верхнее меню"
 	var close := UI.button(arena,"×",Rect2(587,8,27,29),close_game,18)
 	close.name = "CloseGame"
 	close.tooltip_text = "Свернуть в трей. Для выхода используй меню значка."
@@ -345,7 +356,9 @@ func construct() -> void:
 		flare.modulate.a = 0
 		skill_flares.append(flare)
 		flare_tweens.append(null)
-		button.tip = "[b]%s[/b]\n%s\n%s" % [item[0],UI.colored(C.SHORT[hero]+" · "+C.HERO_CLASSES[hero],color),UI.description(C.skill_description(index),C.COLORS[item[3]])]
+		button.skill_card = {"name":item[0],"role":C.SHORT[hero]+" · "+C.HERO_CLASSES[hero],
+			"color":color,"plain":item[1],"description":UI.description(item[1],C.COLORS[item[3]]),
+			"icon":icon(item[2]),"cooldown":float(C.COOLDOWNS[index]),"passive":index in C.PASSIVE_SKILLS}
 		button.tooltip_text = item[0]
 		spells.append(button)
 	farm = UI.button(arena,"",Rect2(568,396,43,43),toggle_farm)
@@ -360,8 +373,8 @@ func construct() -> void:
 		if state == "focus":
 			skin.bg_color = Color.TRANSPARENT
 		farm.add_theme_stylebox_override(state,skin)
-	farm_icon = UI.picture(farm,load("res://assets/farm_loop.svg"),Rect2(6,6,31,31))
-	farm_icon.pivot_offset = Vector2(15.5,15.5)
+	farm_icon = preload("res://scripts/repeat_route_fx.gd").new()
+	UI.put(farm,farm_icon,Rect2(0,0,43,43))
 	farm_stop = UI.strong(UI.label(farm,"■",Rect2(0,0,43,43),16,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	retry_card = UI.plate(arena,Rect2(391,397,170,41),UI.INK,UI.GOLD,2)
 	retry_card.name = "RecoveryRetry"
@@ -374,7 +387,13 @@ func construct() -> void:
 	retry_fill = UI.plate(retry_card,Rect2(6,36,158,3),Color("#d5a35b"),Color.TRANSPARENT,0)
 	retry_card.hide()
 	summon = UI.button(arena,"Босс автоматически",Rect2(9,398,211,39),summon_boss,16,icon("seal"))
-	summon.tooltip_text = "Печать открывает бой с Пустым королём на десятом этапе."
+	summon_hint = UI.plate(arena,Rect2(10,358,270,30),Color("#21131ef5"),UI.GOLD,2)
+	summon_hint.z_index = 20
+	summon_hint_text = UI.strong(UI.label(summon_hint,"",Rect2(6,0,258,30),13,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
+	summon_hint.hide()
+	get_window().focus_exited.connect(func():
+		summon_hover_time = 0.0
+		summon_hint.hide())
 	xp_bar = make_bar(Rect2(9,369,602,23),Color("#79a6c5"),Color("#36566c"))
 	xp_bar.name = "ProfileProgress"
 	xp_bar.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -707,9 +726,7 @@ func switch_page(index: int) -> void:
 	if not can_open_page(index):
 		return
 	if compact:
-		compact = false
-		pages.show()
-		tabs.show()
+		toggle_compact()
 	for i in range(tab_buttons.size()):
 		var active_tab: bool = TAB_DESTINATIONS[i] == index
 		tab_buttons[i].set_pressed_no_signal(active_tab)
@@ -730,27 +747,63 @@ func begin_starter_selection() -> void:
 	pages.show_starter_guide()
 
 func toggle_compact() -> void:
-	if game.s.starterPending:
+	if game.s.starterPending or (is_instance_valid(compact_tween) and compact_tween.is_running()):
 		return
-	if not compact:
+	if compact:
+		compact = false
+		update_compact_hit_region()
+		for panel in [pages,tabs]:
+			panel.modulate.a = 0.0
+			panel.show()
+		animate_top_menu(true)
+	else:
 		pages.ack_bag_view()
-	compact = not compact
-	pages.visible = not compact
-	tabs.visible = not compact
-	reflow()
+		animate_top_menu(false)
+
+func animate_top_menu(opening: bool) -> void:
+	compact_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC)
+	compact_tween.set_ease(Tween.EASE_OUT if opening else Tween.EASE_IN_OUT)
+	var compact_top := arena.position.y
+	var frame_bottom := compact_top+BATTLE_SIZE.y
+	compact_tween.tween_property(game_frame,"position:y",4.0 if opening else compact_top,.24)
+	compact_tween.tween_property(game_frame,"size:y",frame_bottom-4.0 if opening else float(BATTLE_SIZE.y),.24)
+	for panel: Control in [pages,tabs]:
+		var resting_y := float(PANEL_TOP) if panel == pages else 4.0
+		panel.position.y = resting_y-22 if opening else resting_y
+		compact_tween.tween_property(panel,"position:y",resting_y if opening else resting_y-22,.24)
+		compact_tween.tween_property(panel,"modulate:a",1.0 if opening else 0.0,.22)
+	compact_tween.finished.connect(func():
+		if not opening:
+			compact = true
+			pages.hide()
+			tabs.hide()
+		update_compact_hit_region()
+		pages.position.y = PANEL_TOP
+		tabs.position.y = 4
+		pages.modulate.a = 1.0
+		tabs.modulate.a = 1.0)
 
 func reflow() -> void:
-	var top := 4 if compact else PANEL_TOP+int(pages.layout_height())+2
-	var width := FULL_WIDTH+(SIDE_RAIL_WIDTH if not compact else 0)
+	var top := PANEL_TOP+int(pages.layout_height())+2
 	arena.position = Vector2(4,top)
-	game_frame.position = Vector2(4,4)
-	game_frame.size = Vector2(BATTLE_SIZE.x,top+BATTLE_SIZE.y-4)
-	var next := Vector2i(width,top+BATTLE_SIZE.y+4)
+	if not (is_instance_valid(compact_tween) and compact_tween.is_running()):
+		var y := float(top) if compact else 4.0
+		game_frame.position = Vector2(4,y)
+		game_frame.size = Vector2(BATTLE_SIZE.x,top+BATTLE_SIZE.y-y)
+	var next := Vector2i(FULL_WIDTH+SIDE_RAIL_WIDTH,top+BATTLE_SIZE.y+4)
 	if next != frame_size:
 		var first_layout := frame_size == Vector2i.ZERO
-		var rail_changed := not first_layout and frame_size.x != next.x
 		frame_size = next
-		resize_game_window(first_layout,rail_changed)
+		resize_game_window(first_layout)
+
+func update_compact_hit_region() -> void:
+	var outline := PackedVector2Array()
+	if compact and frame_size.x > 0 and DisplayServer.get_name() != "headless":
+		var scale_px := Vector2(get_window().size)/Vector2(frame_size)
+		var upper := Vector2(0,arena.position.y-2)*scale_px
+		var lower := Vector2(FULL_WIDTH,frame_size.y)*scale_px
+		outline = PackedVector2Array([upper,Vector2(lower.x,upper.y),lower,Vector2(upper.x,lower.y)])
+	get_window().mouse_passthrough_polygon = outline
 
 func zoom_by(delta: int) -> void:
 	set_zoom(zoom+delta)
@@ -808,7 +861,7 @@ func screen_area() -> Rect2i:
 
 func applied_zoom() -> float:
 	var screen := screen_area().size-Vector2i(8,8)
-	return minf(zoom/100.0,minf(float(screen.x)/(FULL_WIDTH+SIDE_RAIL_WIDTH if not compact else FULL_WIDTH),float(screen.y)/frame_size.y))
+	return minf(zoom/100.0,minf(float(screen.x)/(FULL_WIDTH+SIDE_RAIL_WIDTH),float(screen.y)/(PANEL_TOP+pages.layout_height()+BATTLE_SIZE.y+6)))
 
 func resize_game_window(center := false, keep_left := false) -> void:
 	var window := get_window()
@@ -824,6 +877,7 @@ func resize_game_window(center := false, keep_left := false) -> void:
 		anchor = area.position+((area.size-proposed)/2)
 	window.size = proposed
 	window.position = anchor.clamp(area.position,area.end-proposed)
+	update_compact_hit_region()
 
 func add_window_drag_handle(parent: Control, area: Rect2) -> void:
 	var handle := Control.new()
@@ -995,7 +1049,17 @@ func commit() -> void:
 	save_now()
 	paint()
 
+func update_summon_hint(delta: float) -> void:
+	var hovering := get_window().has_focus() and summon.get_global_rect().has_point(get_global_mouse_position())
+	hovering = hovering and summon.is_hovered() and summon.is_visible_in_tree()
+	summon_hover_time = summon_hover_time+delta if hovering else 0.0
+	summon_hint.visible = summon_hover_time >= .48
+	if summon_hint.visible:
+		summon_hint_text.text = "Бездна · без печатей" if game.s.abyss else (
+			"Пустой король · 1 печать" if game.s.stage == 9 else "Босс появится после зачистки")
+
 func _process(delta: float) -> void:
+	update_summon_hint(delta)
 	if auto_progress.enabled and is_instance_valid(profile_popup):
 		profile_guide_wait += delta
 		if profile_guide_wait >= 5.0:
@@ -1009,12 +1073,7 @@ func _process(delta: float) -> void:
 	if draw_active:
 		update_stage_bar(delta)
 	if draw_active and is_instance_valid(farm_icon) and farm_icon.visible:
-		if farm.button_pressed:
-			farm_icon.rotation = fposmod(farm_icon.rotation+delta*1.35,TAU)
-			farm_icon.modulate = Color(1.0,1.0,.84+.16*sin(farm_icon.rotation))
-		else:
-			farm_icon.rotation = 0.0
-			farm_icon.modulate = Color(.87,.82,.78)
+		farm_icon.advance(delta,farm.button_pressed)
 	if testing:
 		return
 	tick_time += minf(.25,delta)
@@ -1028,7 +1087,7 @@ func _process(delta: float) -> void:
 		tick_time -= Combat.STEP
 	if draw_active:
 		battle.simulation_remainder = tick_time
-	if auto_progress.enabled and social.trades.pending().is_empty() and auto_progress.tick(minf(delta,.25)):
+	if auto_progress.enabled and not pages.inventory_animation and social.trades.pending().is_empty() and auto_progress.tick(minf(delta,.25)):
 		refresh_auto_log()
 		save_now()
 	if paint_time >= .15:
@@ -1097,7 +1156,6 @@ func paint() -> void:
 		retry_clock.text = "%02d:%02d" % [remaining/60,remaining%60] if remaining > 0 else "После боя"
 		retry_fill.size.x = 158.0*data.retryRemaining/Combat.RETRY_DELAY
 	summon.disabled = not game.can_summon()
-	summon.tooltip_text = "Одна печать призывает Пустого короля. Печать можно найти в добыче или купить в магазине."
 	summon.text = "Призвать короля · %d" % data.seals if data.stage == 9 else "Босс автоматически"
 	farm_icon.visible = not data.abyss
 	farm_stop.visible = data.abyss
@@ -1106,7 +1164,6 @@ func paint() -> void:
 		farm.tooltip_text = "Завершить забег и записать результат."
 		summon.text = "Забег идёт" if data.abyssActive else "Начать забег"
 		summon.disabled = data.abyssActive
-		summon.tooltip_text = "Цепочка боссов без печатей. Каждый следующий сильнее."
 	var cooldown_group := 0
 	for position in range(game.party_capacity()-1,-1,-1):
 		var member: int = data.partySlots[position]

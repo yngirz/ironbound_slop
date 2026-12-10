@@ -110,7 +110,8 @@ func update_profile(nick: String, status: String, avatar: int) -> void:
 func clean_profile(raw: Dictionary) -> Dictionary:
 	var nick := line(raw.get("nick"),24)
 	return {"nick":nick if not nick.is_empty() else "Странник","status":line(raw.get("status"),72),
-		"avatar":clampi(int(raw.avatar),0,C.HERO_IDS.size()-1) if raw.get("avatar") is float or raw.get("avatar") is int else 0}
+		"avatar":clampi(int(raw.avatar),0,C.HERO_IDS.size()-1) if raw.get("avatar") is float or raw.get("avatar") is int else 0,
+		"costume":clampi(int(raw.costume),0,2) if raw.get("costume") is int or raw.get("costume") is float else 0}
 
 static func line(value: Variant, max_chars: int) -> String:
 	if not value is String:
@@ -183,7 +184,9 @@ func snapshot() -> Dictionary:
 		party.append({"name":C.HEROES[hero],"level":member.level,"hp":roundi(member.stats.health),
 			"damage":snappedf(member.stats.damage,.1),"armor":snappedf(member.stats.armor,.1),
 			"items":", ".join(equipment)})
-	return {"type":"profile","profile":data.profile,"stats":stats_text(),"summary":profile_summary(),"party":party}
+	var profile: Dictionary = data.profile.duplicate()
+	profile.costume = int(game.s.priestCostume) if profile.avatar == C.PRIEST else 0
+	return {"type":"profile","profile":profile,"stats":stats_text(),"summary":profile_summary(),"party":party}
 
 func broadcast_profile() -> void:
 	var packet := snapshot()
