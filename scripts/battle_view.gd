@@ -1029,6 +1029,9 @@ func draw_motion_pose(hero: int, x: float, foot_y: float, walking: bool, down: b
 	var scale_factor := ASSASSIN_MOTION_SCALE if hero == C.ASSASSIN else .5
 	var position := Vector2(x,foot_y)-MOTION_FOOT*scale_factor
 	draw_texture_rect_region(atlas,Rect2(position,MOTION_CELL*scale_factor),source,tint)
+	if hero == C.GUNNER and int(game.s.gunnerCostume) in [1,2]:
+		var finish := texture("gunner_weapon_motion_%d" % int(game.s.gunnerCostume))
+		draw_texture_rect_region(finish,Rect2(position,MOTION_CELL*scale_factor),Rect2(Vector2(pose,0)*MOTION_CELL,MOTION_CELL),tint)
 	return true
 
 func draw_defeated_hero(hero: int, x: float, resting: bool, tint: Color) -> void:
@@ -1238,6 +1241,9 @@ func draw_weapon_pose(file: String, frame: int, center: Vector2, tint: Color, an
 	var anchor: Vector2 = anchors[frame]
 	var position := center-(anchor-source.position)*scale_factor
 	draw_texture_rect_region(atlas,Rect2(position,source.size*scale_factor),source,tint)
+	if file == "gunner_atlas" and int(game.s.gunnerCostume) in [1,2]:
+		var finish := texture("gunner_weapon_pose_%d" % int(game.s.gunnerCostume))
+		draw_texture_rect_region(finish,Rect2(position,source.size*scale_factor),source,tint)
 
 func draw_assassin(fight: Dictionary, x: float, walking: bool, tint: Color) -> void:
 	var remaining: float = fight.assassin_strike if not walking or game.s.enemy == null or game.hero_in_range(C.ASSASSIN) else 0.0

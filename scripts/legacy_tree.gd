@@ -12,7 +12,7 @@ const BADGE_SIZE := 60.0
 const BADGE_CENTER := Vector2(39,30)
 const MIN_ZOOM := .70
 const DRAG_DISTANCE := 5.0
-const NODE_SPACING := 1.90
+const NODE_SPACING := 1.76
 var pages: Control
 var camera := Vector2.ZERO
 var zoom := .74
@@ -52,7 +52,7 @@ func _ready() -> void:
 			var rank: int = pages.game.legacy_rank(key,tier)
 			var limit := C.legacy_limit(key,tier)
 			var locked: bool = tier > 0 and pages.game.legacy_rank(key,tier-1) < C.legacy_required(key,tier)
-			var button := UI.button(self,"",Rect2(Vector2.ZERO,Vector2(78,88)),func():
+			var button := UI.button(self,"",Rect2(Vector2.ZERO,Vector2(78,96)),func():
 				if not drag_moved:
 					pages.confirm_legacy(key,tier))
 			button.name = "Legacy%s%d" % [key,tier]
@@ -65,8 +65,8 @@ func _ready() -> void:
 			var art := UI.picture(button,pages.legacy_icon(key),Rect2(9,0,BADGE_SIZE,BADGE_SIZE))
 			if locked:
 				art.modulate = Color("#a18691")
-			UI.strong(UI.label(button,BRANCH_NAMES[branch] if tier == 0 else TIERS[tier],Rect2(0,59,78,16),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
-			UI.label(button,"%d/%d" % [rank,limit],Rect2(0,73,78,15),12,Color("#d2b4a1") if locked else tint.lightened(.42),HORIZONTAL_ALIGNMENT_CENTER)
+			UI.strong(UI.label(button,BRANCH_NAMES[branch] if tier == 0 else TIERS[tier],Rect2(-7,58,92,20),17,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+			UI.strong(UI.label(button,"%d/%d" % [rank,limit],Rect2(0,77,78,18),15,Color("#e1c4b1") if locked else tint.lightened(.50),HORIZONTAL_ALIGNMENT_CENTER))
 			var radial: float = [86.0,155.0,226.0,259.0][tier]
 			var lateral: float = [0.0,0.0,-26.0,40.0][tier]
 			var at := (direction*radial+direction.orthogonal()*lateral)*Vector2(1.20,.95)*NODE_SPACING

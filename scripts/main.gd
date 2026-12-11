@@ -17,6 +17,8 @@ const WindowsStartup = preload("res://scripts/windows_startup.gd")
 const Friends = preload("res://scripts/friends.gd")
 const InterfaceFX = preload("res://scripts/interface_fx.gd")
 const AutoProgress = preload("res://scripts/auto_progress.gd")
+const HeroInbox = preload("res://scripts/hero_dialogue_panel.gd")
+const Bond = preload("res://scripts/hero_bond.gd")
 const FRIENDS_PAGE := 8
 const TAB_NAMES = ["ОТРЯД","ТАЛАНТЫ","СУМКА","КАРТА","ГЕРОИ","ПИТОМЦЫ","НАСЛЕДИЕ","ДРУЗЬЯ"]
 const TAB_DESTINATIONS := [0,1,2,3,4,9,5,8]
@@ -107,6 +109,12 @@ var compact := false
 var compact_tween: Tween
 var zoom := DEFAULT_ZOOM
 var frame_size := Vector2i.ZERO
+var hero_inbox: Panel
+var inbox_track: Control
+var inbox_button: Button
+var inbox_badge: Label
+var inbox_tween: Tween
+var inbox_open := false
 var tick_time := 0.0
 var paint_time := 0.0
 var save_time := 0.0
@@ -201,10 +209,21 @@ func show_offline_summary(report: Dictionary) -> void:
 
 func hero_portrait(hero: int, costume := -1) -> Texture2D:
 	var base := icon(C.PORTRAITS[hero])
-	if hero != C.PRIEST:
-		return base
-	var selected_costume := int(game.s.priestCostume) if costume < 0 else costume
-	return Pages.Wardrobe.portrait(clampi(selected_costume,0,2),base)
+	var selected_costume := Pages.Wardrobe.selected_costume(game.s,hero) if costume < 0 else costume
+	return Pages.Wardrobe.portrait(hero,clampi(selected_costume,0,2),base)
+
+func hero_avatar(hero: int, costume := -1) -> AtlasTexture:
+	var portrait := hero_portrait(hero,costume)
+	var region := Rect2(Vector2.ZERO,portrait.get_size())
+	var crop := AtlasTexture.new()
+	crop.atlas = portrait
+	if portrait is AtlasTexture:
+		region = portrait.region
+		crop.atlas = portrait.atlas
+	var side := minf(region.size.x,region.size.y)
+	crop.region = Rect2(region.position+Vector2((region.size.x-side)*.5,0),Vector2(side,side))
+	crop.filter_clip = true
+	return crop
 
 func icon(file: String) -> Texture2D:
 	if not textures.has(file):
@@ -219,12 +238,14 @@ func icon(file: String) -> Texture2D:
 			textures[file] = art
 			return art
 		var extension := ".webp" if file.begins_with("lilith_skill_") else (".jpg" if file == "worldmap" else ".png")
-		if file.begins_with("legacy_") or file in C.ASSASSIN_ICONS or ((file.begins_with("succubus_") or file.begins_with("runemage_")) and not file.ends_with("_portrait")) or file in ["pin_window","meter_icon"] or file.begins_with("relic_"):
+		if file.begins_with("legacy_") or file.begins_with("gunner_finish_icon_") or file in C.ASSASSIN_ICONS or ((file.begins_with("succubus_") or file.begins_with("runemage_")) and not file.ends_with("_portrait")) or file in ["pin_window","meter_icon"] or file.begins_with("relic_"):
 			extension = ".svg"
 		textures[file] = load("res://assets/" + file + extension)
 	return textures[file]
 
 func gear_icon(hero: int, slot: int, item: Variant = null) -> Texture2D:
+	if hero == C.GUNNER and slot == 0 and int(game.s.gunnerCostume) in [1,2]:
+		return icon("gunner_finish_icon_%d" % int(game.s.gunnerCostume))
 	if hero != C.KNIGHT and slot < C.WEAPON_SLOTS:
 		if hero >= C.PRIEST and hero <= C.LINA:
 			return equipment_cell("class_equipment_icons",Vector2i((hero-C.PRIEST)*2+slot,0))
@@ -435,7 +456,9 @@ func construct() -> void:
 	game_frame.z_index = 101
 	interface_fx = InterfaceFX.new()
 	interface_fx.frame = game_frame
+	interface_fx.top_level = true
 	add_child(interface_fx)
+	build_hero_inbox()
 	var window := get_window()
 	window.borderless = true
 	window.unresizable = true
@@ -443,6 +466,112 @@ func construct() -> void:
 	window.transparent_bg = true
 	window.always_on_top = pinned
 	window.close_requested.connect(close_game)
+
+func build_hero_inbox() -> void:
+	inbox_track = Control.new()
+	inbox_track.name = "HeroDialogueTrack"
+	inbox_track.clip_contents = true
+	inbox_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inbox_track.z_index = 45
+	UI.put(self,inbox_track,Rect2(4-HeroInbox.SIZE.x,4,HeroInbox.SIZE.x,HeroInbox.SIZE.y))
+	hero_inbox = HeroInbox.new()
+	hero_inbox.name = "HeroDialoguePanel"
+	hero_inbox.app = self
+	hero_inbox.hide()
+	inbox_track.add_child(hero_inbox)
+	inbox_button = UI.button(self,"",Rect2(-23,105,27,74),toggle_hero_inbox)
+	inbox_button.name = "HeroDialogueToggle"
+	inbox_button.accessibility_name = "Диалоги отряда"
+	inbox_button.z_index = 46
+	inbox_button.tooltip_text = "Диалоги отряда"
+	inbox_button.set_meta("interface_fx",HeroInbox.RED)
+	inbox_button.add_theme_stylebox_override("normal",UI.gradient_box(Color("#452537"),Color("#1a111c"),Color("#90623f"),1))
+	inbox_button.add_theme_stylebox_override("hover",UI.gradient_box(Color("#733349"),Color("#2b1728"),Color("#e5ad68"),1))
+	inbox_button.add_theme_stylebox_override("pressed",UI.gradient_box(Color("#6d2c49"),Color("#221421"),Color("#ffcc85"),1))
+	UI.trim(inbox_button,Rect2(1,1,25,72),8)
+	var arrow := Polygon2D.new()
+	arrow.position = Vector2(6,27)
+	arrow.polygon = PackedVector2Array([Vector2(12,0),Vector2(0,10),Vector2(12,20),Vector2(14,17),Vector2(6,10),Vector2(14,3)])
+	arrow.color = Color("#d69a58")
+	arrow.antialiased = true
+	inbox_button.add_child(arrow)
+	var glint := Line2D.new()
+	glint.points = PackedVector2Array([Vector2(12,1),Vector2(2,10),Vector2(12,18)])
+	glint.width = 1.0
+	glint.antialiased = true
+	glint.default_color = Color("#ffe4a8")
+	arrow.add_child(glint)
+	inbox_badge = UI.strong(UI.label(inbox_button,"",Rect2(4,4,19,17),11,Color("#ffe3c3"),HORIZONTAL_ALIGNMENT_CENTER))
+	var badge_style := UI.box(Color("#932d49"),Color("#e69786"),1)
+	badge_style.set_corner_radius_all(3)
+	inbox_badge.add_theme_stylebox_override("normal",badge_style)
+
+func toggle_hero_inbox() -> void:
+	if inbox_open:
+		close_hero_inbox()
+		return
+	if compact or game.s.starterPending or not game.available(game.selected):
+		return
+	if is_instance_valid(inbox_tween):
+		inbox_tween.kill()
+	inbox_open = true
+	if DisplayServer.get_name() != "headless":
+		var window := get_window()
+		if window.position.x < screen_area().position.x:
+			window.position.x = screen_area().position.x
+	update_window_hit_region()
+	hero_inbox.position.x = HeroInbox.SIZE.x
+	hero_inbox.modulate.a = .15
+	hero_inbox.show()
+	hero_inbox.open_for(game.selected)
+	inbox_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	inbox_tween.tween_property(hero_inbox,"position:x",0.0,.29)
+	inbox_tween.tween_property(hero_inbox,"modulate:a",1.0,.24)
+	paint_hero_inbox()
+
+func close_hero_inbox(immediate := false) -> void:
+	if not is_instance_valid(hero_inbox) or not hero_inbox.visible:
+		return
+	if is_instance_valid(inbox_tween):
+		inbox_tween.kill()
+	if immediate:
+		finish_close_hero_inbox()
+		return
+	inbox_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	inbox_tween.tween_property(hero_inbox,"position:x",HeroInbox.SIZE.x,.24)
+	inbox_tween.tween_property(hero_inbox,"modulate:a",0.0,.24)
+	inbox_tween.finished.connect(finish_close_hero_inbox)
+
+func finish_close_hero_inbox() -> void:
+	inbox_open = false
+	hero_inbox.hide()
+	update_window_hit_region()
+	paint_hero_inbox()
+
+func paint_hero_inbox() -> void:
+	if game.s.starterPending and inbox_open:
+		close_hero_inbox(true)
+		return
+	inbox_button.visible = not inbox_open and not compact and not game.s.starterPending
+	var unread := 0
+	for hero in range(C.HERO_IDS.size()):
+		if Bond.pending(game,hero):
+			unread += 1
+	inbox_badge.visible = unread > 0
+	inbox_badge.text = str(unread)
+	inbox_button.tooltip_text = "Диалоги отряда · новых: %d" % unread if unread > 0 else "Диалоги отряда"
+	if inbox_open:
+		hero_inbox.refresh()
+
+func debug_costumes(unlock: bool) -> void:
+	game.s.bondCostumesDebug = unlock
+	if not unlock:
+		for hero in range(C.HERO_IDS.size()):
+			var costume := Pages.Wardrobe.selected_costume(game.s,hero)
+			if not Bond.costume_unlocked(game.s,hero,costume):
+				Pages.Wardrobe.set_costume(game.s,hero,0)
+	commit()
+	social.broadcast_profile()
 
 var meter_team_rows: Array[Dictionary] = []
 
@@ -751,13 +880,14 @@ func toggle_compact() -> void:
 		return
 	if compact:
 		compact = false
-		update_compact_hit_region()
+		update_window_hit_region()
 		for panel in [pages,tabs]:
 			panel.modulate.a = 0.0
 			panel.show()
 		animate_top_menu(true)
 	else:
 		pages.ack_bag_view()
+		close_hero_inbox(true)
 		animate_top_menu(false)
 
 func animate_top_menu(opening: bool) -> void:
@@ -777,7 +907,8 @@ func animate_top_menu(opening: bool) -> void:
 			compact = true
 			pages.hide()
 			tabs.hide()
-		update_compact_hit_region()
+		update_window_hit_region()
+		paint_hero_inbox()
 		pages.position.y = PANEL_TOP
 		tabs.position.y = 4
 		pages.modulate.a = 1.0
@@ -796,13 +927,28 @@ func reflow() -> void:
 		frame_size = next
 		resize_game_window(first_layout)
 
-func update_compact_hit_region() -> void:
+func update_window_hit_region() -> void:
 	var outline := PackedVector2Array()
-	if compact and frame_size.x > 0 and DisplayServer.get_name() != "headless":
-		var scale_px := Vector2(get_window().size)/Vector2(frame_size)
-		var upper := Vector2(0,arena.position.y-2)*scale_px
-		var lower := Vector2(FULL_WIDTH,frame_size.y)*scale_px
-		outline = PackedVector2Array([upper,Vector2(lower.x,upper.y),lower,Vector2(upper.x,lower.y)])
+	if frame_size.x > 0 and DisplayServer.get_name() != "headless":
+		var scale_px := Vector2(get_window().size)/Vector2(get_window().content_scale_size)
+		var left := position.x
+		var right := float(frame_size.x)+left
+		var bottom := float(frame_size.y)
+		var points: Array[Vector2]
+		if compact:
+			var top := arena.position.y-2
+			points.assign([Vector2(left,top),Vector2(left+FULL_WIDTH,top),Vector2(left+FULL_WIDTH,bottom),Vector2(left,bottom)])
+		elif inbox_open:
+			var panel_bottom := HeroInbox.SIZE.y+4
+			points.assign([Vector2.ZERO,Vector2(right,0),Vector2(right,bottom),Vector2(left,bottom),Vector2(left,panel_bottom),Vector2(0,panel_bottom)])
+		else:
+			var top := inbox_button.position.y
+			var end := top+inbox_button.size.y
+			var lip := left+inbox_button.position.x
+			points.assign([Vector2(left,0),Vector2(right,0),Vector2(right,bottom),Vector2(left,bottom),
+				Vector2(left,end),Vector2(lip,end),Vector2(lip,top),Vector2(left,top)])
+		for point in points:
+			outline.append(point*scale_px)
 	get_window().mouse_passthrough_polygon = outline
 
 func zoom_by(delta: int) -> void:
@@ -861,23 +1007,29 @@ func screen_area() -> Rect2i:
 
 func applied_zoom() -> float:
 	var screen := screen_area().size-Vector2i(8,8)
-	return minf(zoom/100.0,minf(float(screen.x)/(FULL_WIDTH+SIDE_RAIL_WIDTH),float(screen.y)/(PANEL_TOP+pages.layout_height()+BATTLE_SIZE.y+6)))
+	return minf(zoom/100.0,minf(float(screen.x)/(frame_size.x+dock_offset()),float(screen.y)/(PANEL_TOP+pages.layout_height()+BATTLE_SIZE.y+6)))
 
-func resize_game_window(center := false, keep_left := false) -> void:
+func dock_offset() -> int:
+	return int(HeroInbox.SIZE.x)-4
+
+func resize_game_window(center := false) -> void:
 	var window := get_window()
+	var offset := dock_offset()
+	position.x = offset
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
-	window.content_scale_size = frame_size
+	window.content_scale_size = frame_size+Vector2i(offset,0)
 	if DisplayServer.get_name() == "headless":
 		return
 	var area := screen_area()
 	var previous_size := window.size
-	var proposed := Vector2i((Vector2(frame_size)*applied_zoom()).round())
-	var anchor := window.position + Vector2i(0 if keep_left else roundi((previous_size.x-proposed.x)*.5),previous_size.y-proposed.y)
+	var proposed := Vector2i((Vector2(window.content_scale_size)*applied_zoom()).round())
+	var anchor := window.position+Vector2i(roundi((previous_size.x-proposed.x)*.5),previous_size.y-proposed.y)
 	if center:
-		anchor = area.position+((area.size-proposed)/2)
+		var left_reserve := roundi(float(offset)*proposed.x/window.content_scale_size.x)
+		anchor = area.position+((area.size-proposed)/2)-Vector2i(left_reserve/2,0)
 	window.size = proposed
 	window.position = anchor.clamp(area.position,area.end-proposed)
-	update_compact_hit_region()
+	update_window_hit_region()
 
 func add_window_drag_handle(parent: Control, area: Rect2) -> void:
 	var handle := Control.new()
@@ -1048,6 +1200,10 @@ func commit() -> void:
 	game.changed()
 	save_now()
 	paint()
+	if is_instance_valid(pages.detail_popup):
+		var wardrobe: Control = pages.detail_popup.find_child("Wardrobe",true,false)
+		if is_instance_valid(wardrobe):
+			wardrobe.refresh_access()
 
 func update_summon_hint(delta: float) -> void:
 	var hovering := get_window().has_focus() and summon.get_global_rect().has_point(get_global_mouse_position())
@@ -1197,6 +1353,7 @@ func paint() -> void:
 		tab_buttons[index].disabled = not unlocked
 		tab_buttons[index].tooltip_text = TAB_NAMES[index] if unlocked else ("Сначала выбери первого героя" if game.s.starterPending else UI.profile_lock_hint(TAB_NAMES[index],required))
 	update_tab_alerts()
+	paint_hero_inbox()
 	pages.refresh()
 	if not testing:
 		show_profile_unlocks()

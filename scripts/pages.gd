@@ -166,7 +166,7 @@ func refresh(force := false) -> void:
 	else:
 		match page:
 			0:
-				fields = [advanced,game.selected,game.hero_level(game.selected),data.meta,game.gear(game.selected),game.points(game.selected),data.partySlots,data.relics,data.relicSlots,data.priestCostume]
+				fields = [advanced,game.selected,game.hero_level(game.selected),data.meta,game.gear(game.selected),game.points(game.selected),data.partySlots,data.relics,data.relicSlots,Wardrobe.selected_costume(data,game.selected)]
 				if advanced:
 					fields.append_array([data.partySlots,game.experience(game.selected),data.total,data.skills,data.knightExtra,
 						game.TALENT_KEYS.map(func(key): return data[key]),game.selected == C.ASSASSIN and data.dodgeBuff > 0,game.noon_rage > 0])
@@ -183,7 +183,7 @@ func refresh(force := false) -> void:
 			3: fields = [data.stage,data.frontier,data.done,data.hardcore,data.hell,data.hardcoreUnlocked,data.cleared,viewed,difficulty_open,data.abyss,data.abyssActive,data.abyssWave,data.abyssBest,game.abyss_unlocked(),data.worldEventHour,data.worldEventZone,data.worldEventKind,game.event_minutes_left()]
 			4: fields = [game.selected,game.LEVEL_KEYS.map(func(key): return data[key]),data.heroUnlocked,data.meta.slots,data.partySlots,data.starterPending,game.active_synergies()]
 			5: fields = [data.meta]
-			6: fields = [game.profile_level()]
+			6: fields = [game.profile_level(),data.bondCostumesDebug]
 			9: fields = [data.petMobKills,data.petFastBoss,data.hardcoreUnlocked,data.petSelected,game.pet_best_boss_time(),game.pet_campaign_clears()]
 			_: fields = []
 	var key := str([page,slot,fields,game.profile_access_level()])
@@ -471,11 +471,13 @@ func draw_gear() -> void:
 	crop.clip_contents = true
 	crop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.put(content,crop,frame)
-	if hero == C.ASSASSIN:
-		UI.picture(crop,portrait,Rect2(0,0,frame.size.x,326),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
-	else:
-		var cover_height := frame.size.x / portrait.get_size().aspect()
-		UI.picture(crop,portrait,Rect2(0,0,frame.size.x,cover_height),TextureRect.STRETCH_SCALE)
+	var portrait_width := frame.size.x
+	if hero == C.GUNNER:
+		var muzzle_y := .92 if Wardrobe.selected_costume(game.s,hero) == 0 else .79
+		portrait_width = minf(portrait_width,frame.size.y*.91*portrait.get_size().aspect()/muzzle_y)
+	var cover_height := portrait_width/portrait.get_size().aspect()
+	var left := (frame.size.x-portrait_width)*.5
+	UI.picture(crop,portrait,Rect2(left,0,portrait_width,cover_height),TextureRect.STRETCH_SCALE).name = "SquadPortrait"
 	for relic_slot in range(2):
 		var relic_id := int(game.s.relicSlots[relic_slot])
 		var accent: Color = C.RELIC_RED if relic_id >= 0 else Color("#916b72")
@@ -510,9 +512,16 @@ func draw_gear() -> void:
 	portrait_trim.z_index = 2
 	UI.put(content,portrait_trim,portrait_area)
 	UI.trim(portrait_trim,Rect2(Vector2.ZERO,portrait_area.size),39)
-	var costume := UI.button(content,"Костюм",Rect2(388,437,99,29),func(): open_wardrobe(hero),14)
+	var costume := UI.button(content,"",Rect2(448,410 if hero == C.GUNNER else 432,43,43),func(): open_wardrobe(hero))
 	costume.name = "HeroCostume"
 	costume.z_index = 5
+	costume.tooltip_text = "Костюмы · гардероб"
+	costume.modulate.a = .66
+	UI.picture(costume,preload("res://assets/wardrobe_hanger.svg"),Rect2(5,5,33,33))
+	costume.mouse_entered.connect(func(): costume.modulate.a = 1.0)
+	costume.mouse_exited.connect(func(): costume.modulate.a = 1.0 if costume.has_focus() else .66)
+	costume.focus_entered.connect(func(): costume.modulate.a = 1.0)
+	costume.focus_exited.connect(func(): costume.modulate.a = 1.0 if costume.is_hovered() else .66)
 	for i in range(GEAR_ORDER.size()):
 		var index: int = GEAR_ORDER[i]
 		var x := 19 if i%2 == 0 else 505
@@ -1617,10 +1626,10 @@ func draw_party() -> void:
 		var portrait := UI.picture(card,app.hero_portrait(hero),Rect2(6,6,84,150),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 		if not recruited and not starter:
 			portrait.modulate = Color("#a298aa")
-		var identity := UI.strong(UI.label(card,C.ROSTER_TITLES[hero],Rect2(96,7,187,42),15,UI.GOLD))
+		var identity := UI.strong(UI.label(card,C.HEROES[hero],Rect2(96,7,187,42),15,UI.GOLD))
 		identity.name = "HeroIdentity%d" % hero
 		identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		identity.tooltip_text = C.ROSTER_TITLES[hero]
+		identity.tooltip_text = C.HEROES[hero]
 		UI.label(card,C.HERO_CLASSES[hero],Rect2(96,50,187,21),13,color)
 		var status: String = "Доступен для старта" if starter else "Открытие · 1 очко"
 		if recruited:
@@ -1909,14 +1918,16 @@ func legacy_jewel(index: int) -> Texture2D:
 	return texture
 
 func open_wardrobe(hero: int) -> void:
-	var frame := detail_frame("Гардероб · "+C.SHORT[hero],488 if hero == C.PRIEST else 252)
+	var supported := Wardrobe.supports(hero)
+	var frame := detail_frame("Гардероб · "+C.SHORT[hero],488 if supported else 252)
 	frame.name = "WardrobeFrame"
-	if hero != C.PRIEST:
+	if not supported:
 		UI.heading(frame,"Гардероб в разработке",Rect2(26,103,478,54),24)
 		return
 	var wardrobe := Wardrobe.new()
 	wardrobe.name = "Wardrobe"
 	wardrobe.pages = self
+	wardrobe.hero = hero
 	wardrobe.position = Vector2(9,61)
 	wardrobe.size = Vector2(512,414)
 	frame.add_child(wardrobe)
@@ -2036,14 +2047,21 @@ func draw_debug() -> void:
 	for index in range(actions.size()):
 		var action: Array = actions[index]
 		UI.button(content,action[0],Rect2(12+index%4*149,373+floori(index/4.0)*44,142,38),func(): debug_action(action[1]),14)
-	UI.button(content,"Сбросить весь прогресс",Rect2(10,480,250,42),show_progress_reset,15).name = "OpenProgressReset"
-	var profile := UI.plate(content,Rect2(275,462,335,66),UI.INK,UI.BORDER)
+	var unlock_costumes := UI.button(content,"Открыть все костюмы",Rect2(12,461,190,27),func(): app.debug_costumes(true),13)
+	unlock_costumes.name = "DebugUnlockCostumes"
+	unlock_costumes.disabled = game.s.bondCostumesDebug
+	var relock_costumes := UI.button(content,"Вернуть ограничения",Rect2(211,461,190,27),func(): app.debug_costumes(false),13)
+	relock_costumes.name = "DebugRelockCostumes"
+	relock_costumes.disabled = not game.s.bondCostumesDebug
+	relock_costumes.tooltip_text = "Возвращает требования привязанности. Костюмы, открытые обычным путём, остаются."
+	UI.button(content,"Сбросить весь прогресс",Rect2(410,461,200,27),show_progress_reset,13).name = "OpenProgressReset"
+	var profile := UI.plate(content,Rect2(12,493,598,35),UI.INK,UI.BORDER)
 	var level: int = game.profile_level()
-	UI.heading(profile,"ПРОФИЛЬ · УР. %d" % level,Rect2(65,0,205,66),17)
-	var lower := UI.button(profile,"−1",Rect2(12,13,51,40),func(): debug_profile_level(-1),17)
+	UI.heading(profile,"ПРОФИЛЬ · УР. %d" % level,Rect2(65,0,468,35),17)
+	var lower := UI.button(profile,"−1",Rect2(6,3,51,29),func(): debug_profile_level(-1),17)
 	lower.name = "DebugProfileDown"
 	lower.disabled = level == 1
-	UI.button(profile,"+1",Rect2(272,13,51,40),func(): debug_profile_level(1),17).name = "DebugProfileUp"
+	UI.button(profile,"+1",Rect2(541,3,51,29),func(): debug_profile_level(1),17).name = "DebugProfileUp"
 
 func draw_settings() -> void:
 	head("НАСТРОЙКИ")

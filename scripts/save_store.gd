@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Bond = preload("res://scripts/hero_bond.gd")
+
 const Progress = preload("res://scripts/progression.gd")
 const C = Progress.C
 const DEFAULT_PATH := "user://ironbound_party15.json"
@@ -424,8 +426,30 @@ func install(game, raw: Dictionary) -> bool:
 	if not raw.has("profileXp"):
 		data.profileXp = data.total+24*data.friend_records.bosses
 	data.profileXp = clampi(data.profileXp,0,Progress.PROFILE_XP_CAP)
+	data.heroCostumes = clean_array(raw.get("heroCostumes"),data.heroCostumes)
+	data.bondRoutes = clean_array(raw.get("bondRoutes"),data.bondRoutes)
+	data.bondFollowups = clean_array(raw.get("bondFollowups"),data.bondFollowups)
+	data.bondCostumeFloor = clean_array(raw.get("bondCostumeFloor"),data.bondCostumeFloor)
+	var legacy_costumes := not raw.has("bondCostumeFloor")
 	var wardrobe_level := maxi(1,floori((1.0+sqrt(1.0+float(data.profileXp)/12.5))*.5))
-	data.priestCostume = clampi(data.priestCostume,0,2 if wardrobe_level >= 7 else (1 if wardrobe_level >= 3 else 0))
+	var legacy_max := 2 if wardrobe_level >= 7 else (1 if wardrobe_level >= 3 else 0)
+	for hero in range(hero_count):
+		var picked := int(data.heroCostumes[hero])
+		if hero == Progress.C.PRIEST:
+			picked = data.priestCostume
+		elif hero == Progress.C.GUNNER:
+			picked = data.gunnerCostume
+		picked = clampi(picked,0,2)
+		data.bondRoutes[hero] = Bond.clean_route(data.bondRoutes[hero])
+		data.bondFollowups[hero] = Bond.clean_followups(data.bondRoutes[hero],data.bondFollowups[hero],not raw.has("bondFollowups"))
+		data.bondCostumeFloor[hero] = mini(picked,legacy_max) if legacy_costumes else clampi(data.bondCostumeFloor[hero],0,2)
+		if not Bond.costume_unlocked(data,hero,picked):
+			picked = 0
+		data.heroCostumes[hero] = picked
+		if hero == Progress.C.PRIEST:
+			data.priestCostume = picked
+		elif hero == Progress.C.GUNNER:
+			data.gunnerCostume = picked
 	data.profileXpFraction = clampf(safe_number(raw.get("profileXpFraction"),0.0),0.0,0.999999999)
 	if not raw.has("profileUnlockFloor") and data.total > 0:
 		data.profileUnlockFloor = 12

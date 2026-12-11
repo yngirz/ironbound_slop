@@ -578,15 +578,4 @@ func refresh_data() -> void:
 				feedback.text = social.trades.notice
 
 func avatar_crop(hero: int, costume := -1) -> AtlasTexture:
-	var portrait: Texture2D = app.hero_portrait(hero,costume)
-	var region := Rect2(Vector2.ZERO,portrait.get_size())
-	var texture := portrait
-	if portrait is AtlasTexture:
-		region = portrait.region
-		texture = portrait.atlas
-	var side := minf(region.size.x,region.size.y)
-	var crop := AtlasTexture.new()
-	crop.atlas = texture
-	crop.region = Rect2(region.position+Vector2((region.size.x-side)*.5,0),Vector2(side,side))
-	crop.filter_clip = true
-	return crop
+	return app.hero_avatar(hero,costume)

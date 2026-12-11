@@ -185,7 +185,7 @@ func snapshot() -> Dictionary:
 			"damage":snappedf(member.stats.damage,.1),"armor":snappedf(member.stats.armor,.1),
 			"items":", ".join(equipment)})
 	var profile: Dictionary = data.profile.duplicate()
-	profile.costume = int(game.s.priestCostume) if profile.avatar == C.PRIEST else 0
+	profile.costume = preload("res://scripts/wardrobe.gd").selected_costume(game.s,profile.avatar)
 	return {"type":"profile","profile":profile,"stats":stats_text(),"summary":profile_summary(),"party":party}
 
 func broadcast_profile() -> void:
