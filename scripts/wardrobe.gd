@@ -10,7 +10,15 @@ const GUNNER_ART = preload("res://assets/gunner_wardrobe.png")
 const HERO_ART = preload("res://assets/hero_wardrobe.png")
 # Atlas order, with two adjacent costumes per hero.
 const ATLAS_HEROES := [C.ARCHER,C.NOON,C.LINA,C.SUCCUBUS,C.ASSASSIN,C.KLIN,C.KNIGHT,C.RUNEMAGE,C.SAMURAI,C.SWORDSMAN]
+const EXPANSION_ART = preload("res://assets/expansion_wardrobe.png")
 const TITLES := {
+	C.Expansion.WITCH: ["Мора","Ночная смена","Розовое заклятье"],
+	C.Expansion.GUIDE: ["Ива","Белая омела","Багряный обет"],
+	C.Expansion.ARCHIVIST: ["Веспа","Хранительница тайн","Лунная брошь"],
+	C.Expansion.EXECUTIONER: ["Гарт","Чёрный бархат","Грозные рюши"],
+	C.Expansion.HARLEQUIN: ["Финн","Праздничный шут","Кошмарный шут"],
+	C.Expansion.QUEEN: ["Ливия","Костяной венец","Изумрудный трон"],
+	C.Expansion.MOTH: ["Элира","Ночной мотылёк","Весенний свет"],
 	C.KNIGHT: ["Рыцарь","Багряный дозор","Золотой страж"],
 	C.PRIEST: ["Белая жрица","Багряная литургия","Лунная вуаль"],
 	C.GUNNER: ["Полевой стрелок","Бархатная аристократка","Белый корсаж"],
@@ -56,11 +64,19 @@ static func set_costume(state: Dictionary, hero_id: int, index: int) -> void:
 	else:
 		state.heroCostumes[hero_id] = index
 
-static func portrait(hero_id: int, index: int, base: Texture2D) -> Texture2D:
+static func portrait(hero_id: int, index: int, base: Texture2D, wide := false) -> Texture2D:
 	if index < 1 or index > 2 or not supports(hero_id):
 		return base
 	var crop := AtlasTexture.new()
-	if hero_id == C.PRIEST:
+	if hero_id >= C.Expansion.FIRST:
+		var tile := 2*(hero_id-C.Expansion.FIRST)+index-1
+		var side := EXPANSION_ART.get_width()/4
+		crop.atlas = EXPANSION_ART
+		crop.region = Rect2(tile%4*side,tile/4*side,side,side)
+		# Only the wide squad and details frames use the outer stonework.
+		if not wide:
+			crop.region = crop.region.grow_individual(-69,0,-69,0)
+	elif hero_id == C.PRIEST:
 		crop.atlas = PRIEST_ART
 		var cell: Vector2 = crop.atlas.get_size()*Vector2(.5,1.0)
 		# Match the crown and eye line of the base portrait.

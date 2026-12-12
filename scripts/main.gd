@@ -520,6 +520,7 @@ func build_hero_inbox() -> void:
 	inbox_track.add_child(hero_inbox)
 	inbox_button = UI.button(self,"",Rect2(-23,105,27,74),toggle_hero_inbox)
 	inbox_button.name = "HeroDialogueToggle"
+	inbox_button.pivot_offset = Vector2(27,37)
 	inbox_button.accessibility_name = "Диалоги отряда"
 	inbox_button.z_index = 46
 	inbox_button.tooltip_text = "Диалоги отряда"
@@ -549,7 +550,7 @@ func toggle_hero_inbox() -> void:
 	if inbox_open:
 		close_hero_inbox()
 		return
-	if compact or game.s.starterPending or not game.available(game.selected):
+	if compact or (is_instance_valid(compact_tween) and compact_tween.is_running()) or game.s.starterPending or not game.available(game.selected):
 		return
 	if is_instance_valid(inbox_tween):
 		inbox_tween.kill()
@@ -939,6 +940,11 @@ func toggle_compact() -> void:
 func animate_top_menu(opening: bool) -> void:
 	compact_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC)
 	compact_tween.set_ease(Tween.EASE_OUT if opening else Tween.EASE_IN_OUT)
+	if opening:
+		paint_hero_inbox()
+	inbox_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compact_tween.tween_property(inbox_button,"scale",Vector2.ONE if opening else Vector2(.04,.48),.24)
+	compact_tween.tween_property(inbox_button,"modulate:a",1.0 if opening else 0.0,.22)
 	var compact_top := arena.position.y
 	var frame_bottom := compact_top+BATTLE_SIZE.y
 	compact_tween.tween_property(game_frame,"position:y",4.0 if opening else compact_top,.24)
@@ -956,6 +962,7 @@ func animate_top_menu(opening: bool) -> void:
 		update_window_hit_region()
 		paint_hero_inbox()
 		pages.position.y = PANEL_TOP
+		inbox_button.mouse_filter = Control.MOUSE_FILTER_STOP
 		tabs.position.y = 4
 		pages.modulate.a = 1.0
 		tabs.modulate.a = 1.0)

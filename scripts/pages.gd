@@ -441,8 +441,11 @@ func tile(item: Variant, hero: int, index: int, area: Rect2, action: Callable, f
 	return button
 
 func framed_portrait(hero: int) -> Texture2D:
-	if hero < C.Expansion.FIRST or Wardrobe.selected_costume(game.s,hero) != 0:
+	if hero < C.Expansion.FIRST:
 		return app.hero_portrait(hero)
+	var outfit := Wardrobe.selected_costume(game.s,hero)
+	if outfit > 0:
+		return Wardrobe.portrait(hero,outfit,app.hero_portrait(hero,0),true)
 	var index := hero-C.Expansion.FIRST
 	var art := AtlasTexture.new()
 	art.atlas = preload("res://assets/hero_wide_portraits.png")
