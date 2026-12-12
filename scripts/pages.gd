@@ -440,6 +440,17 @@ func tile(item: Variant, hero: int, index: int, area: Rect2, action: Callable, f
 		button.add_theme_stylebox_override("normal",UI.stone_box(Color("#331b2d"),color,3 if framed else 2))
 	return button
 
+func framed_portrait(hero: int) -> Texture2D:
+	if hero < C.Expansion.FIRST or Wardrobe.selected_costume(game.s,hero) != 0:
+		return app.hero_portrait(hero)
+	var index := hero-C.Expansion.FIRST
+	var art := AtlasTexture.new()
+	art.atlas = preload("res://assets/hero_wide_portraits.png")
+	var side := art.atlas.get_width()/4
+	art.region = Rect2(index%4*side,index/4*side,side,side)
+	art.filter_clip = true
+	return art
+
 func draw_gear() -> void:
 	var hero: int = game.selected
 	if advanced:
@@ -474,13 +485,13 @@ func draw_gear() -> void:
 	var portrait_area := Rect2(123,135,374,382)
 	var portrait_frame := UI.plate(content,portrait_area,UI.WINE,UI.GOLD)
 	portrait_frame.add_theme_stylebox_override("panel",UI.slate_box(UI.GOLD_EDGE))
-	var portrait: Texture2D = app.hero_portrait(hero)
+	var portrait := framed_portrait(hero)
 	var frame := portrait_area.grow(-6)
 	var crop := Control.new()
 	crop.clip_contents = true
 	crop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.put(content,crop,frame)
-	var portrait_width := frame.size.x
+	var portrait_width := maxf(frame.size.x,frame.size.y*portrait.get_size().aspect())
 	if hero == C.GUNNER:
 		var muzzle_y := .92 if Wardrobe.selected_costume(game.s,hero) == 0 else .79
 		portrait_width = minf(portrait_width,frame.size.y*.91*portrait.get_size().aspect()/muzzle_y)
@@ -1892,7 +1903,7 @@ func open_hero_info(hero: int) -> void:
 	frame.name = "HeroInfo"
 	var role_color: Color = C.HERO_COLORS[hero]
 	UI.plate(frame,Rect2(13,66,182,214),UI.INK,role_color)
-	var portrait := UI.picture(frame,app.hero_portrait(hero),Rect2(16,69,176,208),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	var portrait := UI.picture(frame,framed_portrait(hero),Rect2(16,69,176,208),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	portrait.name = "HeroInfoPortrait"
 	UI.trim(frame,Rect2(13,66,182,214),25)
 	UI.plate(frame,Rect2(13,289,182,198),UI.SOFT_INK,UI.BORDER)
