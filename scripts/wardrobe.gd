@@ -73,7 +73,7 @@ static func portrait(hero_id: int, index: int, base: Texture2D, wide := false) -
 		var side := EXPANSION_ART.get_width()/4
 		crop.atlas = EXPANSION_ART
 		crop.region = Rect2(tile%4*side,tile/4*side,side,side)
-		# Only the wide squad and details frames use the outer stonework.
+		# Keep the full painting in squad and details, crop the sides for tall cards.
 		if not wide:
 			crop.region = crop.region.grow_individual(-69,0,-69,0)
 	elif hero_id == C.PRIEST:
