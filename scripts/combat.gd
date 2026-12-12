@@ -270,7 +270,7 @@ func tick_pet(delta: float, living: Array) -> bool:
 		pet_cooldown = 0.0
 		pet_pending.clear()
 		pet_fx.clear()
-	if pet < 0 or living.is_empty() or s.rest > 0 or s.enemies.is_empty():
+	if pet < 0 or pet == FINEK or living.is_empty() or s.rest > 0 or s.enemies.is_empty():
 		pet_pending.clear()
 		return false
 	pet_cooldown = maxf(0.0,pet_cooldown-delta)

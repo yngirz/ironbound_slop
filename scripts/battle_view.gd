@@ -99,9 +99,16 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pet_sprite = Sprite2D.new()
 	pet_sprite.name = "PetVisual"
+	finek_eyes.shader = preload("res://shaders/finek.gdshader")
 	pet_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	pet_sprite.hide()
 	add_child(pet_sprite)
+	finek_voice = UI.strong(UI.label(self,"",Rect2(0,0,96,28),18,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	finek_voice.z_index = 6
+	finek_voice.pivot_offset = Vector2(48,14)
+	finek_voice.add_theme_constant_override("outline_size",5)
+	finek_voice.add_theme_color_override("font_outline_color",Color("#241020"))
+	finek_voice.hide()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	for _hero in C.HERO_IDS:
@@ -503,6 +510,11 @@ const PET_IDLE := [[0,1,2,3,4,5,6,5,4,3,2,1],[0,1,2,3,2,1],[0,1,2,3,11,10]]
 const PET_ATTACK := [[7,8,9,10,11],[4,5,6,7,8,9,10,11],[4,5,6,7,8,9,10,11]]
 var pet_visual_x := -1.0
 var pet_visual_id := -1
+var finek_eyes := ShaderMaterial.new()
+var finek_walk := false
+var finek_voice: Label
+var finek_idle := 0.0
+var finek_clock := 0.0
 var pet_visual_clock := 0.0
 var pet_attack_clock := 10.0
 var pet_attack_start := -1.0
@@ -522,6 +534,18 @@ func update_pet_visual(delta: float) -> void:
 	for hero: int in living:
 		rear = minf(rear,hero_x(hero))
 	var target := clampf(rear-21.0,14.0,302.0)
+	if pet == game.FINEK:
+		if game.party_position(C.NOON) >= 0:
+			target = clampf(hero_x(C.NOON)-16.0,23.0,297.0)
+		var walk := is_marching() or (pet_visual_id == pet and absf(target-pet_visual_x)>2.0)
+		if walk != finek_walk or pet_visual_id != pet:
+			finek_clock = 0.0
+		finek_walk = walk
+		finek_clock += delta
+		if pet_visual_id != pet:
+			finek_idle = 0.0
+		if not walk:
+			finek_idle += delta
 	if pet != pet_visual_id or pet_visual_x < 0.0:
 		pet_visual_x = target
 		pet_visual_id = pet
@@ -542,7 +566,40 @@ func update_pet_visual(delta: float) -> void:
 	if pet_attack_clock > 1.0:
 		pet_attack_fx.clear()
 
+static func finek_pose(clock: float, walking: bool) -> int:
+	if walking:
+		return int(clock*11.0)%8
+	var t := fmod(clock,18.0)
+	if t >= 3.8 and t < 5.2:
+		return [8,8,12,13,14,14,14,13,15,15,8,8,8,8][clampi(int((t-3.8)*10),0,13)]
+	if t >= 6.0 and t < 9.0:
+		return [20,21,20,21,22,23,22,21][int((t-6.0)*5.5)%8]
+	if t >= 10.0 and t < 16.0:
+		return 24+clampi(int(minf(t-10.0,16.0-t)*3.0),0,3)
+	var blink := fmod(t,2.7)
+	if blink > 2.45:
+		return [17,18,17,19][mini(3,int((blink-2.45)*16))]
+	return 16
+
+func finek_call(px: float, zoom: Vector2) -> void:
+	if not is_instance_valid(finek_voice) or finek_walk:
+		return
+	var meow := fmod(finek_idle,18.0)-4.0
+	var purr := fmod(finek_idle,36.0)-11.0
+	var happy: bool = game.party_position(C.NOON) >= 0 and purr >= 0 and purr < 2.2
+	if not happy and (meow < 0 or meow >= 1.25):
+		return
+	var t := purr/2.2 if happy else meow/1.25
+	finek_voice.text = "♥ Мур-р-р" if happy else "Мяу!"
+	finek_voice.add_theme_color_override("font_color",Color("#ffacb9") if happy else Color("#ffdf76"))
+	finek_voice.modulate.a = minf(1.0,minf(t*9.0,(1.0-t)*5.0))
+	finek_voice.scale = Vector2.ONE*(1.0+.12*sin(t*TAU*(5 if happy else 2)))
+	finek_voice.position = Vector2(clampf((px+15)*zoom.x,52,size.x-52),(71.0-10*t)*zoom.y)-finek_voice.pivot_offset
+	finek_voice.show()
+
 func draw_pet() -> void:
+	if is_instance_valid(finek_voice):
+		finek_voice.hide()
 	if is_instance_valid(pet_sprite):
 		pet_sprite.hide()
 	var pet: int = game.pet_active()
@@ -553,6 +610,24 @@ func draw_pet() -> void:
 	for hero: int in living:
 		rear = minf(rear,hero_x(hero))
 	var px := pet_visual_x if pet_visual_x >= 0.0 and pet_visual_id == pet else clampf(rear-21.0,14.0,302.0)
+	pet_sprite.z_index = 5 if pet == game.FINEK else 0
+	pet_sprite.material = finek_eyes if pet == game.FINEK else null
+	if pet == game.FINEK:
+		var pose := finek_pose(finek_clock if finek_walk else finek_idle,finek_walk)
+		var cat := preload("res://assets/finek_rest.png") if pose >= 16 else preload("res://assets/pet_finek.png")
+		var cell := cat.get_size()/4.0
+		var side := 35.0 if pose >= 16 and pose < 24 else 46.0
+		pose %= 16
+		var scale_xy := size/Vector2(320,120)
+		pet_sprite.texture = cat
+		pet_sprite.region_enabled = true
+		pet_sprite.region_rect = Rect2(Vector2(pose%4,pose/4)*cell,cell)
+		pet_sprite.rotation = 0.0
+		pet_sprite.position = Vector2(maxf(px,23.0),86.0)*scale_xy
+		pet_sprite.scale = Vector2.ONE*side*scale_xy/cell
+		finek_call(px,scale_xy)
+		pet_sprite.show()
+		return
 	var center := Vector2(px,pet_visual_y)
 	var fx: Dictionary = pet_attack_fx
 	var age := pet_attack_clock

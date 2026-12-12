@@ -20,9 +20,8 @@ const ItemCard = preload("res://scripts/item_card.gd")
 const FriendsPage = preload("res://scripts/friends_page.gd")
 const Workshop = preload("res://scripts/workshop_page.gd")
 const HardcoreMap = preload("res://shaders/hardcore_map.gdshader")
-const PET_ATLASES := [preload("res://assets/pet_0_generated.png"),preload("res://assets/pet_1_generated.png"),preload("res://assets/pet_2_generated.png")]
-const PET_CELLS := [40,48,40]
-const PET_UNKNOWN = preload("res://assets/pet_unknown.png")
+const Progression = preload("res://scripts/progression.gd")
+const PET_PORTRAITS = preload("res://assets/pet_portraits.png")
 var pet_scroll: ScrollContainer
 var pet_scroll_offset := 0
 const METRICS = {"damage":"Урон","health":"Здоровье","armor":"Броня","crit":"Крит. шанс","speed":"Скорость атаки","res":"Сопротивление","dodge":"Уклонение"}
@@ -191,7 +190,7 @@ func refresh(force := false) -> void:
 			4: fields = [game.selected,game.LEVEL_KEYS.map(func(key): return data[key]),data.heroUnlocked,data.meta.slots,data.partySlots,data.starterPending,game.active_synergies()]
 			5: fields = [data.meta]
 			6: fields = [game.profile_level(),data.bondCostumesDebug]
-			9: fields = [data.petMobKills,data.petFastBoss,data.hardcoreUnlocked,data.petSelected,game.pet_best_boss_time(),game.pet_campaign_clears()]
+			9: fields = [data.petMobKills,data.petFastBoss,data.hardcoreUnlocked,data.petSelected,game.available(C.NOON),game.pet_best_boss_time(),game.pet_campaign_clears()]
 			_: fields = []
 	var key := str([page,slot,fields,game.profile_access_level()])
 	if not force and cache_key == key:
@@ -249,10 +248,10 @@ func draw_pets() -> void:
 	pet_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	UI.put(content,pet_scroll,Rect2(18,92,584,433))
 	var stack := Control.new()
-	stack.custom_minimum_size = Vector2(566,600)
+	stack.custom_minimum_size = Vector2(566,150*game.PET_NAMES.size())
 	stack.mouse_filter = Control.MOUSE_FILTER_PASS
 	pet_scroll.add_child(stack)
-	for pet in range(3):
+	for pet: int in game.PET_NAMES.size():
 		var y := 4+pet*150
 		var unlocked: bool = game.pet_unlocked(pet)
 		var active: bool = game.pet_active() == pet
@@ -262,12 +261,20 @@ func draw_pets() -> void:
 		UI.trim(card,Rect2(0,0,558,142),24)
 		var portrait := UI.plate(card,Rect2(13,15,104,112),UI.SOFT_INK,color if unlocked else UI.BORDER,2)
 		var frame := AtlasTexture.new()
-		frame.atlas = PET_ATLASES[pet]
-		var cell: int = PET_CELLS[pet]
-		frame.region = Rect2(0,0,cell,cell)
+		frame.atlas = PET_PORTRAITS
+		var cell := PET_PORTRAITS.get_size()*0.5
+		frame.region = Rect2(Vector2(pet%2,pet/2)*cell,cell).grow(-2)
 		frame.filter_clip = true
-		var art := UI.picture(portrait,preload("res://assets/pet_sword_detailed.png") if pet == 1 else frame,Rect2(0,3,104,104),TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
-		art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if pet == 1 else CanvasItem.TEXTURE_FILTER_NEAREST
+		if pet == game.FINEK:
+			frame.atlas = preload("res://assets/finek_portrait.png")
+			frame.region = Rect2(Vector2.ZERO,frame.atlas.get_size())
+		var art := UI.picture(portrait,frame,Rect2(2,6,100,100),TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
+		art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		if pet == game.FINEK:
+			var eyes := ShaderMaterial.new()
+			eyes.shader = preload("res://shaders/finek.gdshader")
+			eyes.set_shader_parameter("portrait",true)
+			art.material = eyes
 		if not unlocked:
 			art.modulate = Color(.72,.72,.76,1)
 		UI.heading(card,game.PET_NAMES[pet],Rect2(126,5,418,27),20)
@@ -286,7 +293,7 @@ func draw_pets() -> void:
 		progress.value = 1.0 if unlocked else game.pet_progress(pet)
 		UI.put(card,progress,Rect2(146,80,378,22))
 		var effect := PetProgressEffect.new()
-		effect.art = PET_PROGRESS_ART[pet]
+		effect.art = PET_PROGRESS_ART[1 if pet == game.FINEK else pet]
 		effect.fade_end = false
 		effect.target = progress
 		effect.displayed = progress.value
@@ -298,6 +305,7 @@ func draw_pets() -> void:
 			1:
 				var best: float = game.pet_best_boss_time()
 				text = "Рекорд: %.1f сек. / 30 сек." % best if best > 0.0 else "Рекорда пока нет · цель < 30 сек."
+			Progression.FINEK: text = "Нун ещё не открыта"
 			_: text = "Боссы: %d / 10" % game.pet_campaign_clears()
 		var track_text := UI.strong(UI.label(progress,"Испытание выполнено" if unlocked else text,Rect2(4,0,370,22),14,Color("#fff6d1"),HORIZONTAL_ALIGNMENT_CENTER))
 		track_text.add_theme_color_override("font_outline_color",Color("#160f21"))
@@ -307,14 +315,6 @@ func draw_pets() -> void:
 				app.commit(),15)
 		button.name = "Pet%d" % pet
 		button.disabled = not unlocked
-	var unknown := UI.plate(stack,Rect2(3,454,558,142),UI.INK,UI.BORDER,2)
-	unknown.name = "PetComingSoon"
-	unknown.add_theme_stylebox_override("panel",UI.stone_box(UI.WINE.darkened(.42),UI.BORDER,2))
-	UI.trim(unknown,Rect2(0,0,558,142),24)
-	var question := UI.picture(unknown,PET_UNKNOWN,Rect2(13,15,104,112))
-	question.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	UI.heading(unknown,"НЕИЗВЕСТНЫЙ СПУТНИК",Rect2(126,29,418,32),19)
-	UI.label(unknown,"В разработке",Rect2(126,69,418,28),16,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 	pet_scroll.set_deferred("scroll_vertical",pet_scroll_offset)
 
 func draw_friends() -> void:

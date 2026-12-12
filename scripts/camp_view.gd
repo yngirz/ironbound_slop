@@ -165,3 +165,12 @@ func draw_camp() -> void:
 				_:
 					art.draw_rect(Rect2(glint,Vector2(2,7)),Color(tint,.55))
 					art.draw_rect(Rect2(glint+Vector2(-2,2),Vector2(6,2)),Color(tint,.75))
+	if app.game.pet_active() == app.game.FINEK:
+		var cat := preload("res://assets/finek_rest.png")
+		var cell := cat.get_size()/4.0
+		var pose: int = [0,1,2,3,2,1][int(clock*2.0)%6]
+		var breath := sin(clock*2.4)*1.3
+		art.draw_texture_rect_region(cat,Rect2(339,182-breath,84,86+breath),Rect2(Vector2(pose,3)*cell,cell))
+		for i in 2:
+			var drift := fmod(clock*.45+i*.5,1.0)
+			art.draw_string(ThemeDB.fallback_font,Vector2(404+sin(drift*5)*5,220-26*drift),"z",HORIZONTAL_ALIGNMENT_LEFT,-1,12+int(drift*5),Color(1,.87,.63,sin(drift*PI)))

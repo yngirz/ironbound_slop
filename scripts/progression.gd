@@ -2,10 +2,11 @@ extends RefCounted
 
 const C = preload("res://scripts/catalog.gd")
 const PROFILE_XP_CAP := 1_000_000_000
-const PET_NAMES := ["Летучая мышь","Парящий меч","Голубой огонёк"]
-const PET_GOALS := ["Убить 300 обычных врагов на первом этапе обычной сложности.","Победить босса менее чем за 30 секунд.","Завершить обычную кампанию."]
-const PET_ATTACKS := ["Зелёный плевок · дальний бой","Рубящий удар · ближний бой","Голубой огненный шар · дальний бой"]
-const PET_COLORS := [Color("#99d85f"),Color("#e7c181"),Color("#80d9ff")]
+const FINEK := 3
+const PET_NAMES := ["Летучая мышь","Парящий меч","Голубой огонёк","Финек"]
+const PET_GOALS := ["Убить 300 обычных врагов на первом этапе обычной сложности.","Победить босса менее чем за 30 секунд.","Завершить обычную кампанию.","Открыть Нун · огненную лису."]
+const PET_ATTACKS := ["Зелёный плевок · дальний бой","Рубящий удар · ближний бой","Голубой огненный шар · дальний бой","Не атакует · +5% к шансу выпадения снаряжения"]
+const PET_COLORS := [Color("#99d85f"),Color("#e7c181"),Color("#80d9ff"),Color("#ffcc63")]
 const PROFILE_UNLOCKS := {
 	1:[["Отряд и добыча","Экипируй добычу и выбирай локацию на карте."]],
 	2:[["Таланты","Вкладывай свободные очки и золото в умения бойцов."]],
@@ -142,6 +143,7 @@ func pet_unlocked(pet: int) -> bool:
 		0: return int(s.petMobKills) >= 300
 		1: return s.petFastBoss
 		2: return s.hardcoreUnlocked
+		FINEK: return available(C.NOON)
 	return false
 
 func pet_best_boss_time() -> float:
@@ -1164,11 +1166,14 @@ func drop_chance(zone: int = -1) -> float:
 	var bonus: float = [.42,.33,.24,.15,.12,.08,.05,.03,.02,0.0][zone] if not s.hardcore else .09+.004*zone
 	return minf(.65,(.12+bonus+.02*fortune+.02*s.meta.luck)*loot_multiplier())*EQUIPMENT_DROP_SCALE*(1.4 if s.hell else 1.0)
 
+func equipment_drop_rate() -> float:
+	return EQUIPMENT_DROP_REDUCTION * (1.05 if pet_active() == FINEK else 1.0)
+
 func equipment_drop_chance(boss: bool, zone: int = -1) -> float:
 	var location: int = s.stage if zone < 0 else zone
 	if location == 9 and not boss:
 		return 0.0
-	return EQUIPMENT_DROP_REDUCTION*clampf((1.0 if boss else drop_chance(location)*event_multiplier(1,location,2.0))*s.debugModifiers[1],0,1)
+	return equipment_drop_rate()*clampf((1.0 if boss else drop_chance(location)*event_multiplier(1,location,2.0))*s.debugModifiers[1],0,1)
 
 func rarity_threshold(boss: bool, quality: int, hell_loot := false) -> float:
 	if quality == 0 or (s.hardcore and quality == 1):
@@ -1217,7 +1222,7 @@ func item_power_scale(zone: int, quality: int, hell_loot := false) -> float:
 	return 9*stage_power*RARITY_POWER[quality]*(1.65 if s.hell or hell_loot else 1.0)
 
 func loot(boss: bool, chance_override := -1.0, zone := -1, origin := "") -> void:
-	var chance := equipment_drop_chance(boss) if chance_override < 0 else chance_override*(EQUIPMENT_DROP_REDUCTION if origin == "abyss" else 1.0)
+	var chance := equipment_drop_chance(boss) if chance_override < 0 else chance_override*(equipment_drop_rate() if origin == "abyss" else 1.0)
 	if chance < 1 and rng.randf() >= chance:
 		return
 	if used() >= capacity():

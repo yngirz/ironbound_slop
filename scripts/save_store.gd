@@ -274,7 +274,7 @@ func install(game, raw: Dictionary) -> bool:
 	for key in Progress.POINT_KEYS+Progress.XP_KEYS+["gold","kills","seals","total","sealMeter","time","activeTime","rest"]:
 		data[key] = maxi(0,data[key]) if data[key] is int else maxf(0,data[key])
 	data.petMobKills = clampi(data.petMobKills,0,300)
-	data.petSelected = clampi(data.petSelected,-1,2)
+	data.petSelected = data.petSelected if data.petSelected >= 0 and data.petSelected < Progress.PET_NAMES.size() else -1
 	data.level = clampi(data.level,1,1_000_000)
 	data.stage = clampi(data.stage,0,9)
 	data.frontier = clampi(data.frontier,data.stage,9)
