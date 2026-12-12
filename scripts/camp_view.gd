@@ -170,7 +170,7 @@ func draw_camp() -> void:
 		var cell := cat.get_size()/4.0
 		var pose: int = [0,1,2,3,2,1][int(clock*2.0)%6]
 		var breath := sin(clock*2.4)*1.3
-		art.draw_texture_rect_region(cat,Rect2(339,182-breath,84,86+breath),Rect2(Vector2(pose,3)*cell,cell))
+		art.draw_texture_rect_region(cat,Rect2(369,182-breath,84,86+breath),Rect2(Vector2(pose,3)*cell,cell))
 		for i in 2:
 			var drift := fmod(clock*.45+i*.5,1.0)
-			art.draw_string(ThemeDB.fallback_font,Vector2(404+sin(drift*5)*5,220-26*drift),"z",HORIZONTAL_ALIGNMENT_LEFT,-1,12+int(drift*5),Color(1,.87,.63,sin(drift*PI)))
+			art.draw_string(ThemeDB.fallback_font,Vector2(434+sin(drift*5)*5,220-26*drift),"z",HORIZONTAL_ALIGNMENT_LEFT,-1,12+int(drift*5),Color(1,.87,.63,sin(drift*PI)))

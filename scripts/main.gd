@@ -70,6 +70,8 @@ var stage: Label
 var stage_bonus: Panel
 var stage_bonus_text: Label
 var synergy_badge: Panel
+var synergy_hint: Panel
+var synergy_body: Label
 var synergy_badge_text: Label
 var camp_view: Control
 var camp_button: Button
@@ -373,6 +375,15 @@ func construct() -> void:
 	synergy_badge_text = UI.strong(UI.label(synergy_badge,"",Rect2(21,0,101,22),12,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	synergy_badge_text.name = "PartySynergyEffect"
 	synergy_badge.hide()
+	synergy_hint = UI.plate(arena,Rect2(34,100,552,210),UI.INK,UI.GOLD,2)
+	synergy_hint.add_theme_stylebox_override("panel",UI.ornate_box(UI.INK,UI.GOLD))
+	synergy_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	synergy_hint.z_index = 350
+	UI.heading(synergy_hint,"СИНЕРГИИ ОТРЯДА",Rect2(10,8,532,24),17)
+	synergy_body = UI.label(synergy_hint,"",Rect2(18,38,516,0),16,UI.TEXT)
+	synergy_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	synergy_body.clip_text = false
+	synergy_hint.hide()
 	camp_badge = UI.plate(arena,Rect2(405,324,114,22),Color("#4a2d23"),Color("#d49c66"),1)
 	camp_badge.name = "CampBuff"
 	camp_badge.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -787,7 +798,7 @@ func paint_stage_progress(data: Dictionary) -> void:
 	if camp_badge.visible:
 		camp_badge.tooltip_text = "+15%% урона отряда\n+20%% золота за бой\nОсталось %02d:%02d:%02d боевого времени" % [buff_seconds/3600,(buff_seconds/60)%60,buff_seconds%60]
 	if not active_synergies.is_empty():
-		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()
+		synergy_body.text = game.synergy_tooltip()
 	stage_effect.art = ABYSS_ART if data.abyss else STAGE_ART
 	if data.abyss:
 		stage.text = "Бездна · Босс %d" % (data.abyssWave+1)
@@ -909,6 +920,8 @@ func begin_starter_selection() -> void:
 	pages.show_starter_guide()
 
 func toggle_compact() -> void:
+	if is_instance_valid(profile_popup) or is_instance_valid(auto_popup) or has_node("OfflineSummary"):
+		return
 	if game.s.starterPending or (is_instance_valid(compact_tween) and compact_tween.is_running()):
 		return
 	if compact:
@@ -1074,6 +1087,11 @@ func add_window_drag_handle(parent: Control, area: Rect2) -> void:
 			handle.accept_event())
 	UI.put(parent,handle,area)
 
+func popup_area() -> Rect2:
+	if compact or (is_instance_valid(compact_tween) and compact_tween.is_running()):
+		return Rect2(arena.position,Vector2(BATTLE_SIZE))
+	return Rect2(Vector2.ZERO,Vector2(FULL_WIDTH,frame_size.y))
+
 func open_auto_progress() -> void:
 	if game.s.starterPending:
 		return
@@ -1084,10 +1102,10 @@ func open_auto_progress() -> void:
 	auto_popup.name = "AutoProgressDialog"
 	auto_popup.color = Color("#0e0912de")
 	auto_popup.z_index = 181
-	UI.put(self,auto_popup,Rect2(Vector2.ZERO,Vector2(frame_size)))
+	UI.put(self,auto_popup,popup_area())
 	var width := 538
 	var height := 375
-	var card := UI.plate(auto_popup,Rect2((Vector2(frame_size)-Vector2(width,height))*.5,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
+	var card := UI.plate(auto_popup,Rect2((auto_popup.size-Vector2(width,height))*.5,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
 	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
 	UI.trim(card,Rect2(0,0,width,height),38)
@@ -1263,6 +1281,11 @@ func update_summon_hint(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	update_summon_hint(delta)
+	synergy_hint.visible = get_window().has_focus() and synergy_badge.is_visible_in_tree() and get_viewport().gui_get_hovered_control() == synergy_badge
+	if synergy_hint.visible:
+		synergy_body.size.y = synergy_body.get_minimum_size().y
+		synergy_hint.size.y = 54+synergy_body.size.y
+		synergy_hint.position.y = synergy_badge.position.y-synergy_hint.size.y-6
 	if auto_progress.enabled and is_instance_valid(profile_popup):
 		profile_guide_wait += delta
 		if profile_guide_wait >= 5.0:
@@ -1347,7 +1370,7 @@ func paint() -> void:
 	objective.text = "Побеждено: %d" % data.abyssWave if data.abyss else ("Кампания завершена" if data.done else ("Печатей: %d" % data.seals if data.stage == 9 else ""))
 	objective.visible = not synergy_badge.visible and not camp_badge.visible
 	if synergy_badge.visible and not objective.text.is_empty():
-		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()+"\n\n"+objective.text
+		synergy_body.text += "\n\n"+objective.text
 	var seconds := floori(data.abyssElapsed if data.abyss else data.activeTime)
 	clock.tooltip_text = "Время текущего забега" if data.abyss else "Активное игровое время"
 	clock.text = "%02d:%02d:%02d" % [floori(seconds/3600.0),floori(seconds/60.0)%60,seconds%60]
@@ -1440,13 +1463,13 @@ func show_profile_unlocks(preview_level := 0) -> void:
 	profile_popup.name = "ProfileUnlocks"
 	profile_popup.z_index = 180
 	profile_popup.color = Color("#0e0912de")
-	UI.put(self,profile_popup,Rect2(Vector2.ZERO,Vector2(frame_size)))
+	UI.put(self,profile_popup,popup_area())
 	var row_height := 86
-	var available_rows := clampi(floori((frame_size.y-185.0)/row_height),1,4)
+	var available_rows := clampi(floori((profile_popup.size.y-185.0)/row_height),1,4)
 	var visible_rows := mini(available_rows,rows.size())
 	var height := 173+visible_rows*row_height
 	var width := 550
-	var origin := (Vector2(frame_size)-Vector2(width,height))*.5
+	var origin := (profile_popup.size-Vector2(width,height))*.5
 	var card := UI.plate(profile_popup,Rect2(origin,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
 	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))

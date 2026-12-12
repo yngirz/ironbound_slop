@@ -432,6 +432,8 @@ func install(game, raw: Dictionary) -> bool:
 	data.campBuff = clampf(data.campBuff,0.0,game.CAMP_BUFF_SECONDS)
 	data.campRetry = clampf(data.campRetry,0.0,data.activeTime+600.0)
 	data.heroCostumes = clean_array(raw.get("heroCostumes"),data.heroCostumes)
+	data.bondLegacy = clean_array(raw.get("bondLegacy"),data.bondLegacy)
+	data.bondBest = clean_array(raw.get("bondBest"),data.bondBest)
 	data.bondRoutes = clean_array(raw.get("bondRoutes"),data.bondRoutes)
 	data.bondFollowups = clean_array(raw.get("bondFollowups"),data.bondFollowups)
 	data.bondCostumeFloor = clean_array(raw.get("bondCostumeFloor"),data.bondCostumeFloor)
@@ -447,6 +449,9 @@ func install(game, raw: Dictionary) -> bool:
 		picked = clampi(picked,0,2)
 		data.bondRoutes[hero] = Bond.clean_route(data.bondRoutes[hero])
 		data.bondFollowups[hero] = Bond.clean_followups(data.bondRoutes[hero],data.bondFollowups[hero],not raw.has("bondFollowups"))
+		var finished := Bond.completed(data.bondRoutes[hero],data.bondFollowups[hero])
+		data.bondLegacy[hero] = clampi(data.bondLegacy[hero],0,mini(5,finished)) if raw.has("bondLegacy") else mini(5,finished)
+		data.bondBest[hero] = clampi(data.bondBest[hero],0,100)
 		data.bondCostumeFloor[hero] = mini(picked,legacy_max) if legacy_costumes else clampi(data.bondCostumeFloor[hero],0,2)
 		if not Bond.costume_unlocked(data,hero,picked):
 			picked = 0

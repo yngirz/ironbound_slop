@@ -117,6 +117,7 @@ static func fresh() -> Dictionary:
 		"farmLock":false, "retryZone":-1, "retryRemaining":0.0, "abyss":false,"abyssActive":false,"abyssElapsed":0.0,"abyssWave":0,
 		"abyssBest":0.0,"abyssBestBosses":0,"profileXp":0,"profileXpFraction":0.0,"priestCostume":0,"gunnerCostume":0,
 		"heroCostumes":filled(C.HERO_IDS.size(),0),
+		"bondLegacy":filled(C.HERO_IDS.size(),0),"bondBest":filled(C.HERO_IDS.size(),0),
 		"bondRoutes":filled(C.HERO_IDS.size(),0),"bondFollowups":filled(C.HERO_IDS.size(),0),
 		"bondCostumeFloor":filled(C.HERO_IDS.size(),0),"bondCostumesDebug":false,
 		"campRemaining":0.0,"campBuff":0.0,"campRetry":0.0,

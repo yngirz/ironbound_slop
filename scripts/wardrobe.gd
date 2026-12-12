@@ -164,7 +164,7 @@ func update_caption() -> void:
 	var bond_state: Dictionary = pages.game.s
 	var locked := not Bond.costume_unlocked(bond_state,hero,selection)
 	var active: bool = selected_costume(pages.game.s,hero) == selection
-	requirement.text = "Диалоги · привязанность %d / %d" % [Bond.affinity(bond_state.bondRoutes[hero],bond_state.bondFollowups[hero]),Bond.COSTUMES[selection]] if locked else ("Выбранный портрет" if active else "Наряд доступен")
+	requirement.text = "Диалоги · привязанность %d / %d" % [Bond.affinity(bond_state,hero),Bond.COSTUMES[selection]] if locked else ("Выбранный портрет" if active else "Наряд доступен")
 	equip.text = "Закрыто" if locked else ("Надето" if active else "Надеть")
 	equip.disabled = locked or active
 

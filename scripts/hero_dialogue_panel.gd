@@ -112,7 +112,7 @@ func refresh() -> void:
 	if cache == key:
 		return
 	cache = key
-	var score := Bond.affinity(route,followups)
+	var score := Bond.affinity(game.s,hero)
 	var warmth := "Близость" if score >= 90 else ("Доверие" if score >= 45 else "Знакомство")
 	caption.text = "%s  ·  Привязанность %d / 100" % [warmth,score]
 	affinity_bar.value = score
@@ -131,6 +131,7 @@ func refresh() -> void:
 		story.remove_child(node)
 		node.queue_free()
 	var earned := 0
+	var legacy: int = game.s.bondLegacy[hero]
 	for index in range(started):
 		var option := Bond.answer_at(route,index)
 		topic(Bond.TOPICS[index])
@@ -139,24 +140,44 @@ func refresh() -> void:
 		bubble(Bond.player_line(hero,index,option,false),true,animate)
 		bubble(Bond.reply(hero,index,option),false,animate)
 		var followup := Bond.answer_at(followups,index)
+		if index >= legacy:
+			bubble(Bond.CHECK_IN[hero][0] if index == 0 else Bond.voice(hero,Bond.TONES[index][0]),false,animate)
 		if followup < 0:
-			for finish in range(2):
+			for finish in range(Bond.CHOICES):
 				add_choice(index,finish,true)
 			break
 		animate = index == new_reply_chapter and new_reply_followup
-		if followup < 2:
+		if index < legacy and hero < C.Expansion.FIRST and followup < 2:
+			bubble(Bond.CHARACTER_CHOICES.LINES[hero][index][3+followup],true)
+			bubble(Bond.CHARACTER_CHOICES.ENDING[hero][index] if followup == 0 else Bond.CHARACTER_CHOICES.SIGN_OFF[hero][index])
+		elif index < legacy and followup < 2:
+			bubble(["Останусь ещё немного.","Спасибо, этого достаточно."][followup],true)
+			bubble(Bond.EXTRA.ROLE_REPLIES[hero-C.Expansion.FIRST][followup])
+		elif index >= legacy:
 			bubble(Bond.player_line(hero,index,followup,true),true,animate)
 			bubble(Bond.closing_line(hero,index,followup),false,animate)
 		var before := earned
-		earned += Bond.POINTS[option]
+		earned += Bond.chapter_points(hero,index,option,followup,legacy)
+		if index >= legacy:
+			topic("За разговор +%d  ·  Всего %d / 100" % [earned-before,mini(100,earned)],animate)
 		for costume in range(1,Bond.COSTUMES.size()):
-			if Wardrobe.supports(hero) and before < Bond.COSTUMES[costume] and earned >= Bond.COSTUMES[costume]:
+			if Wardrobe.supports(hero) and game.s.bondBest[hero] < Bond.COSTUMES[costume] and before < Bond.COSTUMES[costume] and earned >= Bond.COSTUMES[costume]:
 				topic("Костюм открыт · "+Wardrobe.TITLES[hero][costume],animate)
 	if available and current == started:
 		topic(Bond.TOPICS[current],true)
 		bubble(Bond.opening(hero,route,current),false,true)
-		for option in range(Bond.POINTS.size()):
+		for option in range(Bond.CHOICES):
 			add_choice(current,option,false)
+	elif current == Bond.LEVELS.size() and score < 100:
+		var repeat := Button.new()
+		repeat.text = "Пройти заново · лучший результат сохранится"
+		repeat.custom_minimum_size.y = 36
+		repeat.add_theme_font_size_override("font_size",13)
+		repeat.pressed.connect(func():
+			Bond.revisit(app.game,hero)
+			app.commit())
+		story.add_child(repeat)
+		queue_reveal(repeat)
 	elif not available and current == 0:
 		bubble("Первое письмо придёт, когда герой освоится в отряде.")
 	new_reply_chapter = -1
@@ -210,19 +231,20 @@ func bubble(value: String, player := false, animate := false) -> void:
 	if animate:
 		queue_reveal(row,line)
 
-func add_choice(current: int, option: int, followup: bool) -> void:
+func add_choice(current: int, slot: int, followup: bool) -> void:
+	var option := Bond.choice_id(hero,current,slot,followup)
 	var choice := Button.new()
-	choice.name = "DialogueReply%d" % option
+	choice.name = "DialogueReply%d" % slot
 	choice.custom_minimum_size.y = 34
 	choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	choice.text = "  %d  ·  %s" % [option+1,Bond.player_line(hero,current,option,followup)]
+	choice.text = "  %d  ·  %s" % [slot+1,Bond.player_line(hero,current,option,followup)]
 	var font_size := 13
 	var font := choice.get_theme_default_font()
 	while font_size > 10 and font.get_string_size(choice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x > SIZE.x-58:
 		font_size -= 1
 	choice.add_theme_font_size_override("font_size",font_size)
-	choice.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	choice.set_meta("interface_fx",RED)
 	choice.pressed.connect(func():
 		if Bond.answer(app.game,hero,current,option,followup):
