@@ -20,14 +20,14 @@ const PROFILE_UNLOCKS := {
 }
 const TAB_UNLOCKS := {1:2,4:3,5:3,8:7,9:10}
 const LEGACY_GROUPS := ["","master","tier3","tier4"]
-const GEAR_KEYS := ["gear","priestGear","gunnerGear","assassinGear","succubusGear","runemageGear","linaGear","klinGear","archerGear","swordsmanGear","noonGear","samuraiGear"]
-const HP_KEYS := ["hp","priestHP","gunnerHP","assassinHP","succubusHP","runemageHP","linaHP","klinHP","archerHP","swordsmanHP","noonHP","samuraiHP"]
-const LEVEL_KEYS := ["level","priestLevel","gunnerLevel","assassinLevel","succubusLevel","runemageLevel","linaLevel","klinLevel","archerLevel","swordsmanLevel","noonLevel","samuraiLevel"]
-const XP_KEYS := ["xp","priestXP","gunnerXP","assassinXP","succubusXP","runemageXP","linaXP","klinXP","archerXP","swordsmanXP","noonXP","samuraiXP"]
-const POINT_KEYS := ["points","priestPoints","gunnerPoints","assassinPoints","succubusPoints","runemagePoints","linaPoints","klinPoints","archerPoints","swordsmanPoints","noonPoints","samuraiPoints"]
-const TALENT_KEYS := ["skills","priestSkills","gunnerSkills","assassinSkills","succubusSkills","runemageSkills","linaSkills","klinSkills","archerSkills","swordsmanSkills","noonSkills","samuraiSkills"]
-const BASE_HEALTH := [600,420,480,450,650,445,425,570,415,505,420,475]
-const HEALTH_GAIN := [120,84,96,92,125,87,86,109,83,102,82,91]
+const GEAR_KEYS := ["gear","priestGear","gunnerGear","assassinGear","succubusGear","runemageGear","linaGear","klinGear","archerGear","swordsmanGear","noonGear","samuraiGear","abysswitchGear", "soulguideGear", "archivistGear", "executionerGear", "harlequinGear", "bonequeenGear", "mothmotherGear"]
+const HP_KEYS := ["hp","priestHP","gunnerHP","assassinHP","succubusHP","runemageHP","linaHP","klinHP","archerHP","swordsmanHP","noonHP","samuraiHP","abysswitchHP", "soulguideHP", "archivistHP", "executionerHP", "harlequinHP", "bonequeenHP", "mothmotherHP"]
+const LEVEL_KEYS := ["level","priestLevel","gunnerLevel","assassinLevel","succubusLevel","runemageLevel","linaLevel","klinLevel","archerLevel","swordsmanLevel","noonLevel","samuraiLevel","abysswitchLevel", "soulguideLevel", "archivistLevel", "executionerLevel", "harlequinLevel", "bonequeenLevel", "mothmotherLevel"]
+const XP_KEYS := ["xp","priestXP","gunnerXP","assassinXP","succubusXP","runemageXP","linaXP","klinXP","archerXP","swordsmanXP","noonXP","samuraiXP","abysswitchXP", "soulguideXP", "archivistXP", "executionerXP", "harlequinXP", "bonequeenXP", "mothmotherXP"]
+const POINT_KEYS := ["points","priestPoints","gunnerPoints","assassinPoints","succubusPoints","runemagePoints","linaPoints","klinPoints","archerPoints","swordsmanPoints","noonPoints","samuraiPoints","abysswitchPoints", "soulguidePoints", "archivistPoints", "executionerPoints", "harlequinPoints", "bonequeenPoints", "mothmotherPoints"]
+const TALENT_KEYS := ["skills","priestSkills","gunnerSkills","assassinSkills","succubusSkills","runemageSkills","linaSkills","klinSkills","archerSkills","swordsmanSkills","noonSkills","samuraiSkills","abysswitchSkills", "soulguideSkills", "archivistSkills", "executionerSkills", "harlequinSkills", "bonequeenSkills", "mothmotherSkills"]
+const BASE_HEALTH := [600,420,480,450,650,445,425,570,415,505,420,475] + C.Expansion.HP
+const HEALTH_GAIN := [120,84,96,92,125,87,86,109,83,102,82,91] + C.Expansion.HP_GAIN
 const MOB_RARITY := [1.0,.38,.10,.012]
 const BOSS_RARITY := [1.0,1.0,.32,.08]
 # Cumulative weights give exact 1 : 1/2 : 1/4 : 1/8 tier odds.
@@ -72,7 +72,7 @@ static func filled(length: int, value: Variant) -> Array:
 	return result
 
 static func fresh() -> Dictionary:
-	return {
+	var data := {
 		"v":1, "balanceRevision":C.BALANCE_REVISION, "stage":0, "frontier":0, "cleared":filled(10,false), "kills":0,
 		"relics":filled(C.RELICS.size(),false),"relicSlots":[-1,-1],"relicPhoenixUsed":false,
 		"routeVersion":2,"petMobKills":0,"petFastBoss":false,"petSelected":-1,
@@ -109,7 +109,7 @@ static func fresh() -> Dictionary:
 		"auto":true, "done":false, "paused":false, "logs":["Путь начинается."],
 		"stamp":int(Time.get_unix_time_from_system() * 1000), "selectedHero":0,
 		"meta":{"slots":1,"gold":0,"luck":0,"bag":0,"xp":0,"travel":0,"master":{},"tier3":{},"tier4":{}},
-		"partySlots":[0,-1,-1], "seals":0, "sealCell":-1, "sealMeter":0, "packLeft":1, "encounterSize":1,
+		"partySlots":[0,-1,-1], "vacatedHealth":[1.0,1.0,1.0], "seals":0, "sealCell":-1, "sealMeter":0, "packLeft":1, "encounterSize":1,
 		"cool":filled(6,0.0), "gunnerCD":filled(3,0.0), "ward":0.0, "stun":0.0, "bless":0.0,
 		"cast":0.0, "castKind":0, "castTarget":0, "bolt":0.0, "boltCD":0.0, "gunnerShot":0.0,
 		"gunnerAnim":0.0, "gunnerKind":0, "hardcore":false, "hardcoreUnlocked":false,"hell":false,
@@ -118,6 +118,7 @@ static func fresh() -> Dictionary:
 		"heroCostumes":filled(C.HERO_IDS.size(),0),
 		"bondRoutes":filled(C.HERO_IDS.size(),0),"bondFollowups":filled(C.HERO_IDS.size(),0),
 		"bondCostumeFloor":filled(C.HERO_IDS.size(),0),"bondCostumesDebug":false,
+		"campRemaining":0.0,"campBuff":0.0,"campRetry":0.0,
 		"profileTutorialSeen":0,"profileUnlockFloor":0,
 		"wipeMarksNormal":filled(C.ZONES.size(),-1.0),"wipeMarksHardcore":filled(C.ZONES.size(),-1.0),
 		"wipeMarksHell":filled(C.ZONES.size(),-1.0),"wipeMarkerVersion":1,
@@ -125,6 +126,16 @@ static func fresh() -> Dictionary:
 		"difficultyProgress":{"normal":null,"hardcore":null,"hell":null},
 		"friend_records":{"bosses":0,"wipes":0,"normal":{},"hardcore":{},"hell":{}},"friend_trades":{}
 	}
+
+	for hero in range(C.Expansion.FIRST,C.HERO_IDS.size()):
+		data[HP_KEYS[hero]] = float(BASE_HEALTH[hero])
+		data[LEVEL_KEYS[hero]] = 1
+		data[XP_KEYS[hero]] = 0
+		data[POINT_KEYS[hero]] = 1
+		data[TALENT_KEYS[hero]] = filled(C.BASE_TALENT_COUNT,0)
+		data[GEAR_KEYS[hero]] = filled(C.EQUIPMENT_SLOTS,null)
+	data.expansionCD = filled(C.Expansion.COOLDOWNS.size(),0.0)
+	return data
 
 func pet_unlocked(pet: int) -> bool:
 	match pet:
@@ -390,11 +401,12 @@ func legacy_max_health(hero: int) -> float:
 func stats(hero: int) -> Dictionary:
 	var level := hero_level(hero) - 1
 	var training := 1.0+.026*maxi(0,level-15)+.04*maxi(0,level-47)
+	var base: Array = C.Expansion.STATS[hero-C.Expansion.FIRST] if hero >= C.Expansion.FIRST else []
 	var result := {
 		"health":BASE_HEALTH[hero] + HEALTH_GAIN[hero] * level,
-		"damage":[12,10,14,12,11,11,9,10,13,16,15,14][hero] + [3,2.5,3.3,3.0,2.65,2.7,2.35,2.65,3.1,3.65,3.35,3.2][hero]*level*training,
-		"armor":[2,1,1.5,1.3,3,1.2,1.2,3.3,1.25,2.15,1.05,1.6][hero] + [.65,.45,.5,.5,.75,.45,.45,.79,.45,.60,.42,.55][hero] * level,
-		"crit":[.05,.05,.08,.12,.05,.06,.05,.05,.09,.07,.07,.10][hero], "speed":[1.0,1.0,1.0,1.28,.92,.72,.68,.86,1.03,.82,.88,1.18][hero],
+		"damage":(base[0] if not base.is_empty() else [12,10,14,12,11,11,9,10,13,16,15,14][hero]) + (base[1] if not base.is_empty() else [3,2.5,3.3,3.0,2.65,2.7,2.35,2.65,3.1,3.65,3.35,3.2][hero])*level*training,
+		"armor":(base[2] if not base.is_empty() else [2,1,1.5,1.3,3,1.2,1.2,3.3,1.25,2.15,1.05,1.6][hero]) + (base[3] if not base.is_empty() else [.65,.45,.5,.5,.75,.45,.45,.79,.45,.60,.42,.55][hero]) * level,
+		"crit":(base[4] if not base.is_empty() else [.05,.05,.08,.12,.05,.06,.05,.05,.09,.07,.07,.10][hero]), "speed":(base[5] if not base.is_empty() else [1.0,1.0,1.0,1.28,.92,.72,.68,.86,1.03,.82,.88,1.18][hero]),
 		"res":0.0, "dodge":.12 if hero == C.ASSASSIN else 0.0, "range":C.ATTACK_RANGES[hero]
 	}
 	for item in gear(hero):
@@ -436,7 +448,7 @@ func stats(hero: int) -> Dictionary:
 		C.KLIN:
 			result.health *= 1+.06*s.klinSkills[0]
 			result.damage *= 1+.07*s.klinSkills[2]
-		C.ARCHER, C.SWORDSMAN, C.NOON, C.SAMURAI:
+		C.ARCHER, C.SWORDSMAN, C.NOON, C.SAMURAI, 12, 13, 14, 15, 16, 17, 18:
 			var talents: Array = s[TALENT_KEYS[hero]]
 			result.damage *= 1+.07*talents[0]
 			result.health *= 1+.06*talents[1]
@@ -560,6 +572,17 @@ func assign_party(position: int, hero: int) -> bool:
 	if hero == -1 and s.partySlots.count(-1) >= C.PARTY_LIMIT-1:
 		return false
 	var source := party_position(hero)
+	var health_limit := 1.0
+	if s.enemy != null and source < 0:
+		if previous >= 0:
+			health_limit = clampf(s[hp_key(previous)]/float(stats(previous).health),0.0,1.0)
+			if hero < 0:
+				s.vacatedHealth[position] = health_limit
+		else:
+			# Filling a different empty position must not bypass a wounded substitution.
+			var vacancy: int = position if s.vacatedHealth[position] < 1.0 else s.vacatedHealth.find(s.vacatedHealth.min())
+			health_limit = s.vacatedHealth[vacancy]
+			s.vacatedHealth[vacancy] = 1.0
 	if source >= 0:
 		s.partySlots[source] = previous
 	elif previous >= 0:
@@ -567,8 +590,11 @@ func assign_party(position: int, hero: int) -> bool:
 	if hero >= 0 and source < 0:
 		s.heroX[hero] = -1.0
 	s.partySlots[position] = hero
-	record_progress("party",{},true)
 	auto_equip()
+	if hero >= 0 and health_limit < 1.0:
+		var key := hp_key(hero)
+		s[key] = minf(s[key],health_limit*stats(hero).health)
+	record_progress("party",{},true)
 	changed()
 	return true
 
@@ -784,7 +810,7 @@ func legacy_next_price(key: String, tier: int) -> int:
 		return -1
 	if tier == 0:
 		if key == "slots":
-			return [0,240,1100,12500,18000,26000,32000,40000,52000,68000,84000,104000][current]
+			return [0,240,1100,12500,18000,26000,32000,40000,52000,68000,84000,104000][current] if current < 12 else 128000+24000*(current-12)
 		return roundi(int(C.LEGACY[key][5][current])*(2.5+current*1.6))
 	return roundi([0,8500,55000,240000][tier]*pow(current+1,1.75))
 

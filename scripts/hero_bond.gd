@@ -1,6 +1,7 @@
 extends RefCounted
 
 const C = preload("res://scripts/catalog.gd")
+const EXTRA = preload("res://scripts/expansion_dialogue.gd")
 const CHARACTER_REPLIES = preload("res://scripts/hero_bond_replies.gd")
 const CHARACTER_CHOICES = preload("res://scripts/hero_bond_choices.gd")
 const LEVELS := [3,8,15,24,36]
@@ -144,12 +145,20 @@ static func costume_unlocked(state: Dictionary, hero: int, index: int) -> bool:
 	return index == 0 or state.bondCostumesDebug or index <= state.bondCostumeFloor[hero] or affinity(state.bondRoutes[hero],state.bondFollowups[hero]) >= COSTUMES[index]
 
 static func player_line(hero: int, current: int, option: int, followup: bool) -> String:
+	if hero >= C.Expansion.FIRST:
+		if option == 0 and not followup:
+			return EXTRA.QUESTIONS[hero-C.Expansion.FIRST][current]
+		return ["Я выслушаю.","Продолжим у костра."][option-1] if not followup else ["Останусь ещё немного.","Спасибо, этого достаточно."][option]
 	return CHARACTER_CHOICES.LINES[hero][current][option+(3 if followup else 0)]
 
 static func closing_line(hero: int, current: int, option: int) -> String:
+	if hero >= C.Expansion.FIRST:
+		return EXTRA.ROLE_REPLIES[hero-C.Expansion.FIRST][option]
 	return CHARACTER_CHOICES.ENDING[hero][current] if option == 0 else CHARACTER_CHOICES.SIGN_OFF[hero][current]
 
 static func opening(hero: int, route: int, current: int) -> String:
+	if hero >= C.Expansion.FIRST:
+		return EXTRA.SCENES[hero-C.Expansion.FIRST][current]
 	var line: String = LINES[hero][current]
 	if current == 3:
 		return RETURN_TO_STORY[answer_at(route,current-1)]+" "+line
@@ -158,6 +167,8 @@ static func opening(hero: int, route: int, current: int) -> String:
 	return line
 
 static func reply(hero: int, current: int, option: int) -> String:
+	if hero >= C.Expansion.FIRST:
+		return EXTRA.ANSWERS[hero-C.Expansion.FIRST][current] if option == 0 else EXTRA.ROLE_REPLIES[hero-C.Expansion.FIRST][option-1]
 	var personal: Array = CHARACTER_REPLIES.LINES[hero][current]
 	if option < personal.size():
 		return personal[option]

@@ -2,6 +2,13 @@ extends Control
 
 const C = preload("res://scripts/catalog.gd")
 const UI = preload("res://scripts/ui_style.gd")
+const HERO_GROUPS := [
+	["ТАНКИ",[C.KNIGHT,C.SUCCUBUS,C.KLIN,C.Expansion.EXECUTIONER,C.Expansion.QUEEN]],
+	["ПОДДЕРЖКА",[C.PRIEST,C.RUNEMAGE,C.LINA,C.Expansion.GUIDE,C.Expansion.MOTH]],
+	["ДАЛЬНИЙ БОЙ",[C.GUNNER,C.ARCHER,C.NOON,C.Expansion.WITCH,C.Expansion.ARCHIVIST]],
+	["БЛИЖНИЙ БОЙ",[C.ASSASSIN,C.SWORDSMAN,C.SAMURAI,C.Expansion.HARLEQUIN]],
+]
+const TalentButton = preload("res://scripts/talent_button.gd")
 const TipButton = preload("res://scripts/tip_button.gd")
 const PetProgressEffect = preload("res://scripts/xp_effect.gd")
 const PET_PROGRESS_ART = [preload("res://assets/progress_level.png"),preload("res://assets/progress_stage.png"),preload("res://assets/progress_abyss.png")]
@@ -472,7 +479,9 @@ func draw_gear() -> void:
 	crop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.put(content,crop,frame)
 	var portrait_width := frame.size.x
-	if hero == C.GUNNER:
+	if hero >= C.Expansion.FIRST:
+		portrait_width = minf(portrait_width,frame.size.y*portrait.get_size().aspect())
+	elif hero == C.GUNNER:
 		var muzzle_y := .92 if Wardrobe.selected_costume(game.s,hero) == 0 else .79
 		portrait_width = minf(portrait_width,frame.size.y*.91*portrait.get_size().aspect()/muzzle_y)
 	var cover_height := portrait_width/portrait.get_size().aspect()
@@ -546,13 +555,13 @@ func more_stats(show_more: bool) -> void:
 	refresh(true)
 
 func draw_advanced(hero: int) -> void:
-	UI.banner(content,Rect2(10,41,600,33))
-	UI.heading(content,"ХАРАКТЕРИСТИКИ",Rect2(23,41,435,33),18,HORIZONTAL_ALIGNMENT_LEFT)
-	app.add_window_drag_handle(content,Rect2(10,41,600,33))
-	var back := UI.button(content,"",Rect2(453,40,149,35),func(): more_stats(false),17)
+	UI.banner(content,Rect2(10,38,600,39))
+	UI.heading(content,"ХАРАКТЕРИСТИКИ",Rect2(23,38,421,39),18,HORIZONTAL_ALIGNMENT_LEFT)
+	app.add_window_drag_handle(content,Rect2(10,38,440,39))
+	var back := UI.button(content,"",Rect2(453,43,149,29),func(): more_stats(false),17)
 	back.name = "BackToEquipment"
 	back.accessibility_name = "Назад"
-	UI.strong(UI.label(back,"‹ Назад",Rect2(0,0,149,35),17,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "BackLabel"
+	UI.strong(UI.label(back,"‹ Назад",Rect2(0,0,149,29),17,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "BackLabel"
 	UI.plate(content,Rect2(10,78,600,116),Color("#321623d9"))
 	UI.plate(content,Rect2(19,86,75,100),UI.INK,UI.BORDER)
 	UI.picture(content,app.hero_portrait(hero),Rect2(21,88,71,96),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
@@ -673,8 +682,10 @@ func close_slot() -> void:
 
 func draw_slot() -> void:
 	var hero: int = game.selected
-	head("%s  /  %s" % [C.SHORT[hero],C.slot_name(hero,slot)])
-	UI.button(content,"Назад",Rect2(473,4,127,30),close_slot,15)
+	UI.banner(content,Rect2(8,1,604,39))
+	UI.heading(content,"%s  /  %s" % [C.SHORT[hero],C.slot_name(hero,slot)],Rect2(16,1,451,39),17)
+	app.add_window_drag_handle(content,Rect2(8,1,459,39))
+	UI.button(content,"Назад",Rect2(473,6,127,29),close_slot,15)
 	var old: Variant = game.gear(hero)[slot]
 	var items: Array = game.s.bag.filter(func(item): return item.slot == slot and game.compatible(item,hero))
 	items.sort_custom(func(a,b): return a.power > b.power if a.power != b.power else a.q > b.q)
@@ -792,7 +803,9 @@ func draw_talents() -> void:
 		for i in range(row.size()):
 			var index: int = row[i]
 			var data := C.talent(hero,index)
-			var button: Button = app.tip_button("",Rect2(left+i*146,6,139,102),func(): buy_talent(index),panel)
+			var button := TalentButton.new()
+			button.pressed.connect(buy_talent.bind(index))
+			UI.put(panel,button,Rect2(left+i*146,6,139,102))
 			button.name = "Talent%d" % index
 			var price: int = game.talent_price(hero,index)
 			button.disabled = not game.can_rank(hero,index) or game.s.gold < price
@@ -802,12 +815,17 @@ func draw_talents() -> void:
 			var icon := UI.picture(button,app.icon(C.talent_icon(hero,index)),Rect2(46,9,47,47))
 			icon.name = "TalentIcon"
 			var tint := UI.TEXT if not button.disabled else UI.DIM
-			UI.strong(UI.label(button,data[0],Rect2(3,62,133,19),14,tint,HORIZONTAL_ALIGNMENT_CENTER))
+			var heading := UI.strong(UI.label(button,data[0],Rect2(3,59,133,23),16,tint,HORIZONTAL_ALIGNMENT_CENTER))
+			var heading_size := 16
+			while heading_size > 12 and UI.bold.get_string_size(heading.text,HORIZONTAL_ALIGNMENT_LEFT,-1,heading_size).x > 132:
+				heading_size -= 1
+			heading.add_theme_font_size_override("font_size",heading_size)
+			UI.plate(button,Rect2(13,82,113,1),Color(C.COLORS[data[2]],.67),Color.TRANSPARENT,0)
 			var level_label := "%d/5" % game.rank(hero,index)
 			if game.rank(hero,index) < 5:
 				var cost: int = game.talent_point_cost(index)
 				level_label += " · %s з." % app.grouped_gold(price) if cost == 1 else " · %sз · %dоч" % [app.grouped_gold(price),cost]
-			UI.strong(UI.label(button,level_label,Rect2(3,80,133,18),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "TalentRank"
+			UI.strong(UI.label(button,level_label,Rect2(3,83,133,18),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)).name = "TalentRank"
 			if game.rank(hero,index) >= 5:
 				button.add_theme_stylebox_override("disabled",UI.gradient_box(Color("#694023"),Color("#301c19"),Color("#f8c269"),3))
 				button.set_meta("talent_fx",2)
@@ -819,11 +837,10 @@ func draw_talents() -> void:
 				app.interface_fx.watch_talent(button)
 			if not unlocked:
 				button.modulate = Color("#a2938c")
-			button.tooltip_text = data[0]
-			button.tip = "[b]%s[/b]\n%s" % [data[0],UI.description(data[1],C.COLORS[data[2]])]
-			button.tip += "\nОчков за ранг · %d" % game.talent_point_cost(index)
-			if level > 0:
-				button.tip += "\nДля открытия нужно 5 рангов в каждом предыдущем ряду."
+			button.enable_talent_hover()
+			button.talent_card = {"name":data[0],"color":C.COLORS[data[2]],"icon":icon.texture,
+				"description":UI.description(data[1],C.COLORS[data[2]]),"locked":not unlocked,
+				"rank":"Ранг %d/5 · %d оч. за улучшение" % [game.rank(hero,index),game.talent_point_cost(index)]}
 	UI.plate(content,Rect2(13,471,594,53),UI.SOFT_INK)
 	var reset := UI.button(content,"Бесплатный сброс",Rect2(20,478,245,39),respec,15,app.icon("ui_legacy"))
 	reset.name = "TalentReset"
@@ -1593,11 +1610,7 @@ func draw_party() -> void:
 	var roster := Control.new()
 	roster_scroll.add_child(roster)
 	roster_scroll.set_deferred("scroll_vertical",roster_offset)
-	var groups := [
-		["ТАНКИ",[C.KNIGHT,C.SUCCUBUS,C.KLIN]],
-		["ПОДДЕРЖКА",[C.PRIEST,C.RUNEMAGE,C.LINA]],
-		["ДАЛЬНИЙ БОЙ",[C.GUNNER,C.ARCHER,C.NOON]],
-		["БЛИЖНИЙ БОЙ",[C.ASSASSIN,C.SWORDSMAN,C.SAMURAI]],
+	var groups := HERO_GROUPS + [
 		["В РАЗРАБОТКЕ",range(C.HERO_IDS.size(),C.HERO_IDS.size()+3)]
 	]
 	var positions := {}
@@ -1836,17 +1849,35 @@ func select_party_slot(position: int) -> void:
 	UI.put(frame,scroll,Rect2(17,100,496,294))
 	var list := Control.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.custom_minimum_size = Vector2(0,ceili(C.HERO_IDS.size()/2.0)*66-9)
 	scroll.add_child(list)
-	for hero in range(C.HERO_IDS.size()):
-		var current: int = game.party_position(hero)
-		var status: String = " · закрыт"
-		if game.available(hero):
-			status = " · место %d" % (current+1) if current >= 0 else " · в резерве"
-		var button := UI.button(list,C.SHORT[hero]+status,Rect2(hero%2*244,floori(hero/2.0)*66,240,57),func(): assign_slot(position,hero),15,app.hero_portrait(hero))
-		button.name = "AssignHero%d" % hero
-		button.disabled = not game.available(hero) or current == position
-		button.add_theme_constant_override("icon_max_width",32)
+	var top := 0
+	for group: Array in HERO_GROUPS:
+		var members: Array = group[1].duplicate()
+		members.sort_custom(func(a,b): return game.available(a) and not game.available(b))
+		UI.banner(list,Rect2(0,top,474,26))
+		UI.heading(list,group[0],Rect2(10,top,454,26),15,HORIZONTAL_ALIGNMENT_LEFT)
+		top += 30
+		for i in range(members.size()):
+			var hero: int = members[i]
+			var current: int = game.party_position(hero)
+			var owned: bool = game.available(hero)
+			var status := "Закрыт"
+			if owned:
+				status = "Место %d" % (current+1) if current >= 0 else "В резерве"
+			var area := Rect2(i%2*239,top+floori(i/2.0)*62,235,57)
+			var button := UI.button(list,"",area,assign_slot.bind(position,hero))
+			button.name = "AssignHero%d" % hero
+			button.disabled = not owned or current == position
+			button.tooltip_text = C.HEROES[hero]
+			UI.picture(button,app.hero_portrait(hero),Rect2(6,5,39,47),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+			UI.strong(UI.label(button,C.SHORT[hero],Rect2(53,5,175,23),16,UI.GOLD))
+			if owned:
+				status += "  ·  Ур. %d" % game.hero_level(hero)
+			UI.label(button,status,Rect2(53,28,177,22),13,UI.DIM if current < 0 else Color("#92e1b4"))
+			if not owned:
+				button.modulate = Color("#948693")
+		top += ceili(members.size()/2.0)*62+5
+	list.custom_minimum_size = Vector2(0,top)
 	var reserve := UI.button(frame,"Освободить место",Rect2(17,405,496,42),func(): assign_slot(position,-1),16)
 	reserve.name = "EmptyPartySlot"
 	reserve.disabled = game.s.partySlots[position] < 0 or game.s.partySlots.count(-1) >= C.PARTY_LIMIT-1
@@ -1861,12 +1892,17 @@ func open_hero_info(hero: int) -> void:
 	frame.name = "HeroInfo"
 	var role_color: Color = C.HERO_COLORS[hero]
 	UI.plate(frame,Rect2(13,66,182,214),UI.INK,role_color)
-	var portrait := UI.picture(frame,app.hero_portrait(hero),Rect2(16,69,176,208),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	var portrait_mode := TextureRect.STRETCH_KEEP_ASPECT_CENTERED if hero >= C.Expansion.FIRST else TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var portrait := UI.picture(frame,app.hero_portrait(hero),Rect2(16,69,176,208),portrait_mode)
 	portrait.name = "HeroInfoPortrait"
 	UI.trim(frame,Rect2(13,66,182,214),25)
 	UI.plate(frame,Rect2(13,289,182,198),UI.SOFT_INK,UI.BORDER)
 	UI.strong(UI.label(frame,C.HERO_CLASSES[hero],Rect2(23,300,162,28),15,role_color)).name = "HeroInfoRole"
-	var biography := UI.text(frame,UI.safe(HERO_BIOS[hero]),Rect2(23,331,162,147),14)
+	var lore := UI.safe(HERO_BIOS[hero] if hero < C.Expansion.FIRST else C.Expansion.BIOS[hero-C.Expansion.FIRST])
+	if hero >= C.Expansion.FIRST:
+		var passive: Array = C.Expansion.PASSIVES[hero-C.Expansion.FIRST]
+		lore = "[b][color=#f0cb8c]"+passive[0]+"[/color][/b]\n"+passive[1]+"\n\n"+lore
+	var biography := UI.text(frame,lore,Rect2(23,331,162,147),14)
 	biography.scroll_active = true
 	biography.mouse_filter = Control.MOUSE_FILTER_PASS
 	UI.strong(UI.label(frame,"БОЕВЫЕ НАВЫКИ",Rect2(211,62,300,28),16,UI.GOLD))

@@ -5,6 +5,8 @@ const Playtest = preload("res://scripts/playtest_log.gd")
 const FightReports = preload("res://scripts/fight_reports.gd")
 const KnightAnimation = preload("res://scripts/knight_animation.gd")
 const BattleDialogue = preload("res://scripts/battle_dialogue.gd")
+const ExpansionCombat = preload("res://scripts/expansion_combat.gd")
+const N = C.Expansion
 var meter := Meter.new()
 var playtest := Playtest.new()
 var fight_reports := FightReports.new()
@@ -18,7 +20,7 @@ const RUN_TIME := 1.15
 const ENTRY_TIME := .75
 const REST_TIME := 5.0
 const RETRY_DELAY := 900.0
-const HERO_MOVE_SPEEDS := [126.0,107.0,109.0,156.0,122.0,110.0,113.0,116.0,138.0,125.0,133.0,148.0]
+const HERO_MOVE_SPEEDS := [126.0,107.0,109.0,156.0,122.0,110.0,113.0,116.0,138.0,125.0,133.0,148.0] + N.MOVE
 const ENEMY_MOVE_SPEED := 193.0
 const SWEEP_REACH := 16.0
 const FRONT_GAP := 25.0
@@ -33,7 +35,7 @@ const HARD_CLEAR_XP := [500,675,900,1175,1520,1860,2300,2900,3700,5100]
 const NORMAL_CLEAR_GOLD := [0,25,45,75,120,190,290,420,600,900]
 const HARD_CLEAR_GOLD := [145,180,240,320,430,560,720,910,1150,1500]
 const SUPPORT_SKILLS := [2,3,4,9,12,13,16,18,19,21,23,29,30,32,33,34]
-const AUTO_ORDER := [32,2,3,4,9,12,13,16,18,19,21,23,15,17,14,0,1,5,6,7,8,10,11,20,22,29,24,25,26,27,28,30,31,33,34]
+const AUTO_ORDER := [32,2,3,4,9,12,13,16,18,19,21,23,15,17,14,0,1,5,6,7,8,10,11,20,22,29,24,25,26,27,28,30,31,33,34,41,40,39,45,51,53,55,56,36,37,38,42,43,44,46,47,48,49,50,52,54]
 const EMPTY_EFFECTS := {"swing":0.0,"hurt":0.0,"enemy_hurt":0.0,"enemy_swing":0.0,"death":0.0,"heal":0.0,"blessing":0.0,
 	"assassin_strike":0.0,"assassin_dodge":0.0,"assassin_evade":0.0,"assassin_shadow":0.0,
 	"priest_hurt":0.0,"gunner_hurt":0.0,"assassin_hurt":0.0}
@@ -66,6 +68,7 @@ var skill_ready_counts := filled(C.ACTIVE.size(),0)
 var skill_cast_counts := filled(C.ACTIVE.size(),0)
 var earned_combat_gold := 0
 var dialogue := BattleDialogue.new()
+var expansion := ExpansionCombat.new()
 var presentation_events: Array[Dictionary] = []
 
 func present(event: Dictionary) -> void:
@@ -79,11 +82,52 @@ func present(event: Dictionary) -> void:
 
 func assign_party(position: int, hero: int) -> bool:
 	var changed_party := super.assign_party(position,hero)
-	if changed_party and not active(C.SUCCUBUS):
-		dismiss_charmed()
+	if changed_party:
+		expansion = ExpansionCombat.new()
+		if not active(C.SUCCUBUS):
+			dismiss_charmed()
 	return changed_party
 
+const CAMP_REST_SECONDS := 1800.0
+const CAMP_BUFF_SECONDS := 7200.0
+const CAMP_DAMAGE := 1.15
+const CAMP_GOLD := 1.20
+
+func can_camp() -> bool:
+	return not s.starterPending and s.campRemaining <= 0.0 and (not s.abyss or not s.abyssActive) and not living_party().is_empty()
+
+func start_camp() -> bool:
+	if not can_camp():
+		return false
+	s.campRemaining = CAMP_REST_SECONDS
+	log_entry("Отряд разбил лагерь")
+	changed()
+	return true
+
+func leave_camp() -> bool:
+	if s.campRemaining <= 0.0:
+		return false
+	s.campRemaining = 0.0
+	s.campRetry = s.activeTime+600.0
+	log_entry("Отряд свернул лагерь раньше срока")
+	changed()
+	return true
+
+func advance_camp(delta: float) -> void:
+	if s.campRemaining <= 0.0:
+		return
+	s.campRemaining = maxf(0.0,s.campRemaining-delta)
+	if s.campRemaining <= .0001:
+		s.campRemaining = 0.0
+		s.campBuff = CAMP_BUFF_SECONDS
+		restore_party()
+		log_entry("Отряд отдохнул · +15% урона, +20% золота за бой")
+		changed()
+
 func tick(delta: float) -> void:
+	if s.campRemaining > 0.0:
+		advance_camp(delta)
+		return
 	if not charmed.is_empty() and not active(C.SUCCUBUS):
 		dismiss_charmed()
 	if s.starterPending:
@@ -92,6 +136,7 @@ func tick(delta: float) -> void:
 		return
 	if not offline:
 		meter_time += delta
+	s.campBuff = maxf(0.0,s.campBuff-delta)
 	if s.abyss:
 		s.abyssElapsed += delta
 	if s.enemy != null and fight_reports.fight.is_empty():
@@ -154,6 +199,8 @@ func tick(delta: float) -> void:
 	advance_positions(delta,living)
 	if s.cycle < ENTRY_TIME:
 		return
+	if living.any(func(hero): return hero >= N.FIRST) and expansion.tick(self,delta):
+		return
 	if tick_pet(delta,living):
 		return
 	if tick_strike_sequences(delta) or tick_bleeds(delta) or tick_burns(delta):
@@ -201,7 +248,7 @@ func tick(delta: float) -> void:
 		if attacker.stun > 0:
 			attacker.stun = maxf(0,attacker.stun-delta)
 			continue
-		attacker.attackIn -= delta*(.68 if lina_slow.get("target",-1) == attacker.ordinal else 1.0)
+		attacker.attackIn -= delta*(.68 if lina_slow.get("target",-1) == attacker.ordinal else 1.0)*expansion.enemy_speed(attacker,s.time)
 		if attacker.attackIn <= 0 and has_enemy_target(attacker):
 			enemy_strike(attacker)
 			if s.rest > 0:
@@ -309,7 +356,7 @@ func mob_target(living: Array) -> int:
 	for hero: int in living:
 		if ignores_hero(hero):
 			continue
-		if hero in [C.KNIGHT,C.SUCCUBUS,C.KLIN]:
+		if C.has_role(hero,"tank"):
 			return hero
 		if first < 0:
 			first = hero
@@ -334,7 +381,7 @@ func advance_positions(delta: float, living: Array) -> void:
 	for enemy: Dictionary in s.enemies:
 		enemy_front = minf(enemy_front,enemy_x(enemy))
 	for hero: int in living:
-		if hero_channeling(hero):
+		if hero_channeling(hero) or (hero >= N.FIRST and new_action.has(hero)):
 			continue
 		if ignores_hero(hero):
 			s.heroX[hero] = shadow_position()
@@ -354,9 +401,9 @@ func advance_positions(delta: float, living: Array) -> void:
 		return
 	var tank := mob_target(living)
 	for enemy: Dictionary in s.enemies:
-		if enemy.stun > 0:
+		if enemy.stun > 0 or expansion.rooted(enemy,s.time):
 			continue
-		var speed := ENEMY_MOVE_SPEED + (14.0 if enemy.b else 0.0)
+		var speed := (ENEMY_MOVE_SPEED + (14.0 if enemy.b else 0.0))*expansion.enemy_speed(enemy,s.time)
 		var target_x := front_x
 		if not enemy.b and tank >= 0:
 			target_x = hero_x(tank)
@@ -468,18 +515,20 @@ func can_fire() -> bool:
 	return active(C.GUNNER) and s.gunnerHP > 0 and s.cycle >= ENTRY_TIME and hero_in_range(C.GUNNER)
 
 func cooldown_bank(index: int) -> Array:
+	if index >= N.FIRST*3:
+		return s.expansionCD
 	if index < 6:
 		return s.cool
 	return [s.gunnerCD,s.assassinCD,s.succubusCD,s.runemageCD,s.linaCD,s.klinCD,s.archerCD,s.swordsmanCD,s.noonCD,s.samuraiCD][index/3-2]
 
 func cooldown_slot(index: int) -> int:
-	return index if index < 6 else index%3
+	return index-N.FIRST*3 if index >= N.FIRST*3 else (index if index < 6 else index%3)
 
 func cooldown(index: int) -> float:
 	return cooldown_bank(index)[cooldown_slot(index)]
 
 func can_cast(index: int) -> bool:
-	if index < 0 or index >= C.ACTIVE.size() or index in C.PASSIVE_SKILLS or s.enemy == null or s.cycle < ENTRY_TIME or s.paused or (s.done and not s.abyss) or cooldown(index) > 0:
+	if index < 0 or index >= C.ACTIVE.size() or index in C.PASSIVE_SKILLS or s.enemy == null or s.cycle < ENTRY_TIME or s.paused or s.campRemaining > 0.0 or (s.done and not s.abyss) or cooldown(index) > 0:
 		return false
 	var hero := floori(index/3.0)
 	if index == 10 and (ignores_hero(hero) or shadow_position() > 302):
@@ -500,6 +549,8 @@ func can_cast(index: int) -> bool:
 		return false
 	if hero_channeling(hero) or (hero == C.SAMURAI and not samurai_sequence.is_empty()) or (hero == C.NOON and not noon_fireball.is_empty()):
 		return false
+	if hero >= N.FIRST:
+		return not new_action.has(hero) and (index in ExpansionCombat.SUPPORT or hero_in_range(hero)) and expansion.ready(self,hero,index%3)
 	return index in SUPPORT_SKILLS or hero_in_range(hero)
 
 func cast_skill(index: int) -> bool:
@@ -508,6 +559,10 @@ func cast_skill(index: int) -> bool:
 		return false
 	if not offline:
 		skill_cast_counts[index] += 1
+	if index >= N.FIRST*3:
+		var hero := index/3
+		s.expansionCD[cooldown_slot(index)] = C.COOLDOWNS[index]*(1.0-.04*rank(hero,4))
+		return expansion.cast(self,hero,index%3)
 	if index >= 12:
 		return cast_new_skill(index,index/3)
 	var caster := floori(index / 3.0)
@@ -823,6 +878,10 @@ func cast_new_skill(index: int, hero: int) -> bool:
 
 func stats(hero: int) -> Dictionary:
 	var values := super.stats(hero)
+	if expansion.blessing_until > s.time:
+		values.speed *= ExpansionCombat.GUIDE_HASTE
+	if s.campBuff > 0.0:
+		values.damage *= CAMP_DAMAGE
 	if hero == C.NOON and noon_rage > 0:
 		values.damage *= 1.35+.05*s.noonSkills[6]
 		values.speed *= 1.65
@@ -955,6 +1014,8 @@ func tick_bleeds(delta: float) -> bool:
 func new_hero_attack(hero: int, values: Dictionary, delta: float) -> bool:
 	if hero_channeling(hero) or (hero == C.SAMURAI and not samurai_sequence.is_empty()):
 		return false
+	if hero >= N.FIRST and new_action.has(hero):
+		return false
 	if hero == C.NOON and not noon_fireball.is_empty():
 		return false
 	var index := hero-C.SUCCUBUS
@@ -963,8 +1024,10 @@ func new_hero_attack(hero: int, values: Dictionary, delta: float) -> bool:
 	if new_attack[index] < interval:
 		return false
 	new_attack[index] = fposmod(new_attack[index],interval)
-	new_action_fx(hero,-1,enemy_x(hero_target(hero)))
+	new_action_fx(hero,-1,enemy_x(hero_target(hero)),.72 if hero >= N.FIRST else .54)
 	var power: float = values.damage*blessing(hero)*(1.7 if rng.randf() < values.crit else 1.0)
+	if hero >= N.FIRST:
+		return expansion.auto_attack(self,hero,hero_target(hero),power)
 	if hero == C.NOON:
 		noon_fireball = {"target":hero_target(hero),"time":.30,"damage":power}
 		return false
@@ -1079,9 +1142,12 @@ func spawn_enemy() -> void:
 				return
 	s.relicPhoenixUsed = false
 	clear_new_hero_effects(true)
+	expansion.enemy_effects.clear()
+	expansion.jobs.clear()
 	finish_fight_report("replaced")
 	end_shadow()
 	recover_downed_allies()
+	s.vacatedHealth.fill(1.0)
 	encounter_serial += 1
 	pet_pending.clear()
 	pet_fx.clear()
@@ -1168,7 +1234,7 @@ func strike(damage: float, splash := 0.0, target_limit := 1, magic := false, pie
 
 func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, source: int, leech: float, apply_bleed := true) -> bool:
 	var armor: float = 0.0 if magic or pierce else target.armor
-	var amount := power*(1-armor)
+	var amount := power*(1-armor*expansion.armor_factor(target,s.time))*expansion.vulnerability(target,s.time)
 	if target.get("b",false) and relic_active(1):
 		amount *= 1.10
 	if float(target.get("whip_mark",0.0)) > 0.0:
@@ -1263,6 +1329,8 @@ func win_battle(boss: bool) -> void:
 		var route_progress := goal if boss else route_position(s.kills+1,goal,s.farmLock or s.cleared[stage])
 		reward = roundi(reward*(1.0+route_gold_percent(route_progress,goal)/100.0))
 	reward = roundi(reward*C.combat_gold_multiplier(stage)*s.debugModifiers[2]*event_multiplier(0,stage,1.75))
+	if s.campBuff > 0.0:
+		reward = roundi(reward*CAMP_GOLD)
 	s.gold += reward
 	earned_combat_gold += reward
 	fight_reports.gold(reward)
@@ -1352,6 +1420,9 @@ func enemy_strike(attacker: Variant = null) -> void:
 				primary = index
 				break
 	if primary < 0 and not decoy:
+		return
+	if expansion.divert(self,attacker):
+		attacker.moves += 1
 		return
 	var heavy := boss_charging(attacker)
 	attacker.moves += 1
@@ -1453,7 +1524,7 @@ func take_hit(hero: int, power: float, magic: bool, heavy: bool, attacker: Dicti
 				activate_klin_frame()
 		if frame_was_active:
 			amount *= .68
-	amount = maxf(0,amount)
+	amount = expansion.incoming(self,hero,maxf(0,amount),values.health)
 	if shield > 0:
 		present({"kind":"block","hero":hero,"heavy":heavy})
 	var members := lina_link_members()
@@ -1481,8 +1552,13 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 	var after_damage := maxf(0.0,before-amount)
 	var actual_loss := before-after_damage
 	s[key] = after_damage
-	var phoenix_saved := false
-	if before > 0.0 and after_damage <= 0.0 and relic_active(4) and not s.relicPhoenixUsed:
+	expansion.took_damage(self,hero,actual_loss,maximum)
+	if heavy and magic and expansion.alive(self,N.MOTH) and actual_loss > 0.0:
+		expansion.friend(hero).wound = s.time+3.0
+	var phoenix_saved := before > 0.0 and after_damage <= 0.0 and expansion.save_life(self,hero)
+	if phoenix_saved:
+		s[key] = maxf(1.0,maximum*.16)
+	if not phoenix_saved and before > 0.0 and after_damage <= 0.0 and relic_active(4) and not s.relicPhoenixUsed:
 		s[key] = maxf(1.0,maximum*.25)
 		s.relicPhoenixUsed = true
 		phoenix_saved = true
@@ -1517,8 +1593,12 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 	elif hero == C.ASSASSIN:
 		fx("assassin_hurt",.22)
 
-func credit_heal(hero: int, amount: float, maximum: float, healer := -1) -> void:
-	if healer >= 0 and C.has_role(healer,"support") and has_synergy("field_medic"):
+func credit_heal(hero: int, amount: float, maximum: float, healer := -1, allow_echo := true) -> void:
+	if allow_echo and expansion.blessing_until > s.time:
+		amount *= ExpansionCombat.GUIDE_HEALING
+	if expansion.hero_effects.get(hero,{}).get("wound",0.0) > s.time:
+		amount *= .80
+	if allow_echo and healer >= 0 and C.has_role(healer,"support") and has_synergy("field_medic"):
 		amount *= 1.12
 	var key := hp_key(hero)
 	var effective := minf(amount,maxf(0,maximum-s[key]))
@@ -1531,6 +1611,8 @@ func credit_heal(hero: int, amount: float, maximum: float, healer := -1) -> void
 		fight_reports.add(C.HERO_IDS[healer],"healing_done",effective)
 		if not offline and healer != hero and effective >= maximum*.12:
 			dialogue.react("heal",living_party(),hero,.45)
+	if allow_echo:
+		expansion.share_heal(self,hero,effective,healer)
 
 func track_metric(metric: int, amount: float, hero := -1) -> void:
 	if not offline:
@@ -1574,7 +1656,7 @@ func retreat(boss: bool) -> void:
 	changed()
 
 func can_summon() -> bool:
-	return not s.abyss and s.stage == 9 and not s.done and not s.attempt and s.seals > 0 and s.enemy == null
+	return s.campRemaining <= 0.0 and not s.abyss and s.stage == 9 and not s.done and not s.attempt and s.seals > 0 and s.enemy == null
 
 func summon() -> bool:
 	if not can_summon():
@@ -1676,6 +1758,8 @@ func reset_progress() -> Error:
 	return OK
 
 func clear_encounter() -> void:
+	s.vacatedHealth.fill(1.0)
+	expansion = ExpansionCombat.new()
 	pet_pending.clear()
 	pet_fx.clear()
 	presentation_events.clear()
@@ -1710,7 +1794,7 @@ func travel_from_map(stage: int) -> bool:
 	return true
 
 func travel_to(stage: int) -> bool:
-	if s.abyss or stage < 0 or stage > s.frontier or stage == s.stage:
+	if s.campRemaining > 0.0 or s.abyss or stage < 0 or stage > s.frontier or stage == s.stage:
 		return false
 	s.farmLock = false
 	cancel_recovery_retry()
@@ -1725,6 +1809,8 @@ func travel_to(stage: int) -> bool:
 	return true
 
 func set_difficulty(hard: bool, hell := false) -> bool:
+	if s.campRemaining > 0.0:
+		return false
 	if hell and not abyss_unlocked():
 		return false
 	hard = hard or hell
@@ -1759,7 +1845,7 @@ func set_difficulty(hard: bool, hell := false) -> bool:
 	return true
 
 func enter_abyss() -> bool:
-	if s.abyss or not abyss_unlocked():
+	if s.campRemaining > 0.0 or s.abyss or not abyss_unlocked():
 		return false
 	refund_queued_seal()
 	clear_encounter()
@@ -1770,7 +1856,7 @@ func enter_abyss() -> bool:
 	return start_abyss()
 
 func start_abyss() -> bool:
-	if not s.abyss or s.abyssActive:
+	if s.campRemaining > 0.0 or not s.abyss or s.abyssActive:
 		return false
 	clear_encounter()
 	restore_party()

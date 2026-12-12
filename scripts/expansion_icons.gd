@@ -1,0 +1,21 @@
+extends RefCounted
+
+const SKILLS = preload("res://assets/expansion_skill_icons.png")
+const TALENTS = preload("res://assets/expansion_talent_icons.png")
+const CELL := Vector2(48,48)
+
+static func texture(key: String) -> AtlasTexture:
+	if key == "exp17_0":
+		var crown := AtlasTexture.new()
+		crown.atlas = preload("res://assets/expansion_bursts.png")
+		crown.region = Rect2(320,800,160,160)
+		return crown
+	var pieces := key.trim_prefix("exp").split("_")
+	var out := AtlasTexture.new()
+	var index := int(pieces[1])
+	var is_talent := index >= 5 and index <= 12
+	var column := index-5 if is_talent else (index-15 if index >= 19 else mini(index,3))
+	out.atlas = TALENTS if is_talent else SKILLS
+	out.region = Rect2(Vector2(column,int(pieces[0])-12)*CELL,CELL)
+	out.filter_clip = true
+	return out

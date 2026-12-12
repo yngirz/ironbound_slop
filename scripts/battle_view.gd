@@ -1,5 +1,10 @@
 extends Control
 
+const ExpansionSprites = preload("res://assets/expansion_battle.png")
+const ExpansionVFX = preload("res://scripts/expansion_vfx.gd")
+const ExpansionIcons = preload("res://scripts/expansion_icons.gd")
+const ExpansionRig = preload("res://scripts/expansion_rig.gd")
+
 const FLAME_SHADER = preload("res://shaders/noon_flame.gdshader")
 const DUO_CELL := Vector2(144,100)
 const DUO_FOOT := Vector2(71,95)
@@ -61,6 +66,7 @@ var known_game: RefCounted
 var painted_heroes := Progress.filled(C.HERO_IDS.size(),-1.0)
 var painted_enemies := Progress.filled(C.MAX_PACK_SIZE,-1.0)
 var hero_motion := Progress.filled(C.HERO_IDS.size(),false)
+var guardian_position := Vector2.ZERO
 var step_clock := Progress.filled(C.HERO_IDS.size(),0.0)
 var step_settle := Progress.filled(C.HERO_IDS.size(),0.0)
 var step_destination := Progress.filled(C.HERO_IDS.size(),-1.0)
@@ -134,10 +140,7 @@ func _ready() -> void:
 	texture("knight_motion")
 	texture("hero_motion")
 	texture("priest_atlas")
-	for i in range(10):
-		texture("terrain%d" % i)
-	for i in range(3):
-		texture("bg%d" % i)
+	texture("bg0")
 	texture("gunner_atlas")
 	texture("assassin_atlas")
 	texture("succubus_atlas")
@@ -158,6 +161,9 @@ func _ready() -> void:
 
 func texture(file: String) -> Texture2D:
 	if not textures.has(file):
+		if file.begins_with("exp"):
+			textures[file] = ExpansionIcons.texture(file)
+			return textures[file]
 		var is_vector := file in C.ASSASSIN_ICONS or file in [
 			"runemage_guard","runemage_hunt","runemage_blood","succubus_whip","succubus_heart"]
 		var suffix := ".webp" if file.begins_with("lilith_skill_") else (".svg" if is_vector else ".png")
@@ -178,6 +184,7 @@ func _process(delta: float) -> void:
 		for hero in range(C.HERO_IDS.size()):
 			update_pose_clock(hero,delta)
 		update_positions(delta)
+		update_guardian(delta)
 		var traveling := is_marching()
 		for hero in range(C.HERO_IDS.size()):
 			var target := 1.0 if traveling or hero_motion[hero] else 0.0
@@ -333,6 +340,25 @@ func update_weapon_position(hero: int, previous: float, target: float, marching:
 		step_clock[hero] += delta
 	return position
 
+func aura_center(hero: int) -> Vector2:
+	var y := 73.0
+	if hero == C.PRIEST:
+		y = priest_height-26.0
+	elif hero == C.Expansion.MOTH and game.new_action.get(hero,{}).get("kind",-1) == 56:
+		var action: Dictionary = game.new_action[hero]
+		y -= 12.0*sin(PI*clampf(action_age(hero,action)/action.duration,0,1))
+	return Vector2(hero_x(hero)+hero_recoil(hero),y)
+
+func update_guardian(delta: float) -> void:
+	if game.expansion.guardian_until <= game.s.time:
+		guardian_position = Vector2.ZERO
+		return
+	var ally: int = game.lowest_living_hero()
+	if ally < 0:
+		return
+	var target := aura_center(ally)+Vector2(-16+cos(visual_time*2.7)*5,-10+sin(visual_time*3.6)*4)
+	guardian_position = target if guardian_position == Vector2.ZERO else guardian_position.lerp(target,1.0-exp(-delta*20.0))
+
 func hero_x(hero: int) -> float:
 	var position: float = painted_heroes[hero]
 	return position if position >= 0 else game.hero_x(hero)
@@ -358,6 +384,7 @@ func update_health_tracks(delta: float) -> void:
 
 func sync_visual_encounter() -> void:
 	if known_game != game or known_encounter != game.encounter_serial:
+		guardian_position = Vector2.ZERO
 		known_game = game
 		known_encounter = game.encounter_serial
 		moments.clear()
@@ -379,6 +406,10 @@ func advance_moments(delta: float) -> void:
 		moment.age = 0.0
 		moment.delay = 0.0
 		match moment.kind:
+			"expansion_fx": moment.lifetime = moment.duration
+			"expansion_shot":
+				moment.delay = moment.windup
+				moment.lifetime = moment.duration
 			"cast": moment.lifetime = .82
 			"heal", "block", "relic_revive": moment.lifetime = .78
 			"enemy_hit": moment.lifetime = .54 if moment.heavy or moment.fatal or moment.piercing else .34
@@ -634,7 +665,7 @@ func _draw() -> void:
 		var shear := (sin(cycle)*.017+.019)*gait
 		var local_pose := Transform2D(Vector2(grounded_scale.x,0),Vector2(shear,grounded_scale.y),Vector2.ZERO)
 		local_pose.origin = foot-local_pose.basis_xform(foot)+Vector2(0,-gait*absf(sin(cycle))*.75)
-		if knocked_out:
+		if knocked_out or hero >= C.Expansion.FIRST:
 			local_pose = Transform2D.IDENTITY
 		draw_set_transform_matrix(Transform2D(0.0,zoom,0.0,Vector2.ZERO)*local_pose)
 		match hero:
@@ -644,6 +675,7 @@ func _draw() -> void:
 			C.ASSASSIN: draw_assassin(fight,x,hero_motion[hero],tint)
 			C.SUCCUBUS,C.RUNEMAGE,C.LINA,C.KLIN,C.ARCHER,C.SWORDSMAN: draw_new_hero(hero,x,moving,knocked_out,tint)
 			C.NOON,C.SAMURAI: draw_noon_or_ren(hero,x,moving,knocked_out,tint)
+			_: draw_expansion_hero(hero,x,moving,knocked_out,tint)
 	draw_set_transform(Vector2.ZERO,0,zoom)
 	var linked: Array = game.lina_link_members()
 	if linked.size() > 1:
@@ -671,6 +703,7 @@ func _draw() -> void:
 	draw_hero_aura(state.blessTarget,fight.blessing,.70,Color("#ffab3a"))
 	draw_hero_aura(C.ASSASSIN,fight.assassin_dodge,.6,Color("#be93ee"))
 	draw_combat_moments()
+	ExpansionVFX.sustain(self,game,visual_time)
 	for foe: Dictionary in state.enemies:
 		var x := enemy_x(foe)
 		if x > -14.0 and x < 334.0:
@@ -701,6 +734,24 @@ func draw_synergy_field() -> void:
 
 func hero_statuses(hero: int, state: Dictionary) -> Array:
 	var result := []
+	var extra: Dictionary = game.expansion.hero_effects.get(hero,{})
+	var time: float = state.time
+	if extra.get("shield",0.0) > 0.0:
+		result.append(["exp%d_3" % int(extra.owner),extra.shield_until-time])
+	if extra.get("pollen",0) > 0:
+		result.append(["exp18_0",2.0,extra.pollen])
+	if extra.get("cocoon",0.0) > time:
+		result.append(["exp18_1",extra.cocoon-time])
+	if hero in game.expansion.link:
+		result.append(["exp13_0",game.expansion.link_until-time])
+	if game.expansion.blessing_until > time:
+		result.append(["exp13_2",game.expansion.blessing_until-time])
+	if hero == C.Expansion.EXECUTIONER and game.expansion.rage >= 10:
+		result.append(["exp15_3",2.0,int(game.expansion.rage/10)])
+	if hero == C.Expansion.QUEEN and game.expansion.bones >= 10:
+		result.append(["exp17_3",2.0,int(game.expansion.bones/10)])
+	if hero == C.Expansion.HARLEQUIN and game.expansion.madness > 0:
+		result.append(["exp16_3",2.0,game.expansion.madness])
 	if hero == C.KNIGHT:
 		result.append(["newtalent7",state.ward])
 	if state.blessTarget == hero:
@@ -726,6 +777,16 @@ func hero_statuses(hero: int, state: Dictionary) -> Array:
 func enemy_statuses(enemy: Dictionary) -> Array:
 	var result := [["newtalent5",enemy.stun],["succubus_whip",enemy.get("whip_mark",0.0)],
 		["samurai_bleed",enemy.get("bleed_time",0.0),enemy.get("bleed_stacks",0)],["noon_ball",enemy.get("burn_time",0.0)]]
+	var mark_state: Dictionary = game.expansion.enemy_effects.get(int(enemy.ordinal),{})
+	var time: float = game.s.time
+	if mark_state.get("marks",0) > 0:
+		result.append(["exp12_3",2.0,mark_state.marks])
+	for bit in range(3):
+		if (int(mark_state.get("seals",0)) & (1 << bit)) != 0:
+			result.append(["exp14_%d" % bit,mark_state.seal_until-time])
+	for status in [["root","exp17_1"],["slow","exp17_1"],["exposed","exp16_1"],["card_bleed","exp16_3"]]:
+		if mark_state.get(status[0],0.0) > time:
+			result.append([status[1],mark_state[status[0]]-time])
 	for mark in [[game.hunt_mark,"runemage_hunt"],[game.blood_mark,"runemage_blood"],[game.lina_slow,"lina_knot"]]:
 		if mark[0].get("target",-1) == enemy.ordinal:
 			result.append([mark[1],mark[0].time])
@@ -798,6 +859,45 @@ func update_duo_actions(delta: float) -> void:
 		else:
 			var previous: float = duo_actions[hero].elapsed
 			duo_actions[hero].elapsed = minf(previous+delta,elapsed+game.STEP)
+
+func draw_expansion_hero(hero: int, x: float, walking: bool, down: bool, tint: Color) -> void:
+	var action: Dictionary = game.new_action.get(hero,{})
+	var frame := ExpansionRig.IDLE
+	var next := ExpansionRig.IDLE
+	var blend := 0.0
+	var lift := 0.0
+	var recoil := 0.0
+	var breath := 0.0
+	if down:
+		var age: float = down_age[hero]
+		frame = ExpansionRig.HIT if age >= 0.0 and age < .24 else ExpansionRig.DOWN
+		next = ExpansionRig.DOWN
+		blend = smoothstep(.13,.24,age) if frame != next else 0.0
+	elif not action.is_empty():
+		var elapsed := action_age(hero,action)
+		var pose := ExpansionRig.action_pose(elapsed,action.duration,action.kind)
+		frame = floori(pose)
+		next = (frame+1)%12
+		blend = smoothstep(.57,1.0,pose-frame)
+		if hero == C.Expansion.MOTH and int(action.kind) == 56:
+			lift = 12.0*sin(PI*clampf(elapsed/action.duration,0,1))
+	elif hero_recoil(hero) < -.5:
+		frame = ExpansionRig.HIT
+		recoil = hero_recoil(hero)*.40
+	elif walking:
+		var cycle := fposmod(step_clock[hero]*9.0,4.0)
+		var index := floori(cycle)
+		frame = ExpansionRig.STRIDE[index]
+		next = ExpansionRig.STRIDE[(index+1)%4]
+		blend = smoothstep(.52,1.0,cycle-index)
+	else:
+		breath = sin(visual_time*3.4+hero)*.65
+	var cell := ExpansionRig.CELL
+	var dimensions := cell*ExpansionRig.scale_for(hero)+Vector2(0,breath)
+	var dest := Rect2(x-dimensions.x*.5+recoil,101-dimensions.y-lift,dimensions.x,dimensions.y)
+	draw_texture_rect_region(ExpansionSprites,dest,Rect2(Vector2(frame,hero-C.Expansion.FIRST)*cell,cell),Color(tint,tint.a*(1.0-blend*blend)))
+	if blend > .001:
+		draw_texture_rect_region(ExpansionSprites,dest,Rect2(Vector2(next,hero-C.Expansion.FIRST)*cell,cell),Color(tint,tint.a*blend))
 
 func action_age(hero: int, action: Dictionary) -> float:
 	return duo_actions.get(hero,{}).get("elapsed",float(action.duration)-float(action.time))
@@ -1469,7 +1569,14 @@ func draw_fading_enemies() -> void:
 func draw_combat_moments() -> void:
 	for moment in moments:
 		var phase := float(moment.age)-float(moment.delay)
-		if moment.kind == "enemy_hit":
+		if moment.kind == "expansion_fx":
+			ExpansionVFX.draw_effect(self,moment)
+		elif moment.kind == "expansion_shot" and phase >= 0.0:
+			var contact: Vector2 = moment.contact
+			if visible_in_current_stage(moment.enemy):
+				contact.x = enemy_x(moment.enemy)
+			ExpansionVFX.draw_shot(self,moment,contact,clampf(phase/float(moment.lifetime),0.0,1.0))
+		elif moment.kind == "enemy_hit":
 			if not visible_in_current_stage(moment.enemy):
 				continue
 			var point := contact_point(moment)

@@ -19,6 +19,7 @@ const InterfaceFX = preload("res://scripts/interface_fx.gd")
 const AutoProgress = preload("res://scripts/auto_progress.gd")
 const HeroInbox = preload("res://scripts/hero_dialogue_panel.gd")
 const Bond = preload("res://scripts/hero_bond.gd")
+const Camp = preload("res://scripts/camp_view.gd")
 const FRIENDS_PAGE := 8
 const TAB_NAMES = ["ОТРЯД","ТАЛАНТЫ","СУМКА","КАРТА","ГЕРОИ","ПИТОМЦЫ","НАСЛЕДИЕ","ДРУЗЬЯ"]
 const TAB_DESTINATIONS := [0,1,2,3,4,9,5,8]
@@ -70,6 +71,10 @@ var stage_bonus: Panel
 var stage_bonus_text: Label
 var synergy_badge: Panel
 var synergy_badge_text: Label
+var camp_view: Control
+var camp_button: Button
+var camp_badge: Panel
+var camp_badge_text: Label
 var objective: Label
 var stage_bar: ProgressBar
 var route_wipe_mark: TextureRect
@@ -118,6 +123,7 @@ var inbox_open := false
 var tick_time := 0.0
 var paint_time := 0.0
 var save_time := 0.0
+var camp_clock_ms := Time.get_ticks_msec()
 var testing := false
 var tray: Node
 var discord_presence := DiscordPresence.new()
@@ -227,6 +233,9 @@ func hero_avatar(hero: int, costume := -1) -> AtlasTexture:
 
 func icon(file: String) -> Texture2D:
 	if not textures.has(file):
+		if file.begins_with("exp"):
+			textures[file] = preload("res://scripts/expansion_icons.gd").texture(file)
+			return textures[file]
 		if file.begins_with("talent_duo_") and file != "talent_duo_atlas":
 			var index := int(file.trim_prefix("talent_duo_"))
 			var atlas := icon("talent_duo_atlas")
@@ -324,6 +333,15 @@ func construct() -> void:
 	auto_button.add_theme_stylebox_override("pressed",UI.box(Color("#285d79"),Color("#99e9ff"),2))
 	UI.picture(auto_button,AUTO_ROBOT,Rect2(4,3,19,19))
 	refresh_auto_button()
+	camp_button = UI.button(arena,"",Rect2(569,234,39,35),open_camp)
+	camp_button.name = "OpenCamp"
+	camp_button.accessibility_name = "Разбить лагерь"
+	camp_button.tooltip_text = "Разбить лагерь на 30 минут"
+	camp_button.add_theme_stylebox_override("normal",UI.box(Color("#3a2627dd"),Color("#b87b55")))
+	camp_button.add_theme_stylebox_override("hover",UI.box(Color("#664038"),Color("#ffce93")))
+	camp_button.add_theme_stylebox_override("pressed",UI.box(Color("#4b2c25"),Color("#ffdcac")))
+	camp_button.add_theme_stylebox_override("disabled",UI.box(Color("#2d2229dd"),Color("#785c4d")))
+	UI.picture(camp_button,preload("res://assets/camp_icon.svg"),Rect2(6,4,27,27))
 	pin_button = UI.button(arena,"",Rect2(548,74,27,26),toggle_pin)
 	pin_button.name = "PinWindow"
 	pin_button.toggle_mode = true
@@ -336,25 +354,29 @@ func construct() -> void:
 	meter_button.add_theme_stylebox_override("normal",UI.box(Color("#471a2777"),Color("#a44a4d99")))
 	UI.picture(meter_button,icon("meter_icon"),Rect2(4,3,19,19))
 	build_meter()
-	notice_panel = UI.plate(arena,Rect2(25,243,570,26),Color("#1a101ae0"),Color("#bd8954b3"),1)
+	notice_panel = UI.plate(arena,Rect2(25,243,535,26),Color("#1a101ae0"),Color("#bd8954b3"),1)
 	notice_panel.name = "BattleNotice"
-	notice = UI.strong(UI.label(notice_panel,"",Rect2(5,0,560,26),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	notice = UI.strong(UI.label(notice_panel,"",Rect2(5,0,525,26),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	notice_panel.hide()
 	UI.plate(arena,Rect2(1,276,618,167),UI.PANEL,UI.BORDER)
 	UI.shade(arena,Rect2(3,278,614,163),PanelStone)
 	stage = UI.strong(UI.label(arena,"",Rect2(9,323,233,24),18,UI.TEXT))
 	build_stage_progress()
-	stage_bonus = UI.plate(arena,Rect2(151,324,169,22),Color("#482817"),Color("#bd8044"),1)
+	stage_bonus = UI.plate(arena,Rect2(151,324,120,22),Color("#482817"),Color("#bd8044"),1)
 	stage_bonus.mouse_filter = Control.MOUSE_FILTER_PASS
-	UI.picture(stage_bonus,icon("coin"),Rect2(8,3,16,16))
-	stage_bonus_text = UI.strong(UI.label(stage_bonus,"",Rect2(27,0,133,22),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
-	synergy_badge = UI.plate(arena,Rect2(326,324,169,22),Color("#482817"),Color("#bd8044"),1)
+	UI.picture(stage_bonus,icon("coin"),Rect2(5,3,16,16))
+	stage_bonus_text = UI.strong(UI.label(stage_bonus,"",Rect2(22,0,94,22),12,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	synergy_badge = UI.plate(arena,Rect2(275,324,126,22),Color("#482817"),Color("#bd8044"),1)
 	synergy_badge.name = "PartySynergy"
 	synergy_badge.mouse_filter = Control.MOUSE_FILTER_STOP
-	UI.strong(UI.label(synergy_badge,"✦",Rect2(5,0,22,22),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
-	synergy_badge_text = UI.strong(UI.label(synergy_badge,"",Rect2(27,0,133,22),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	UI.strong(UI.label(synergy_badge,"✦",Rect2(3,0,18,22),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+	synergy_badge_text = UI.strong(UI.label(synergy_badge,"",Rect2(21,0,101,22),12,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	synergy_badge_text.name = "PartySynergyEffect"
 	synergy_badge.hide()
+	camp_badge = UI.plate(arena,Rect2(405,324,114,22),Color("#4a2d23"),Color("#d49c66"),1)
+	camp_badge.name = "CampBuff"
+	camp_badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	camp_badge_text = UI.strong(UI.label(camp_badge,"",Rect2(3,0,108,22),12,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	objective = UI.label(arena,"",Rect2(355,323,167,24),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 	clock = UI.label(arena,"",Rect2(525,323,86,24),14,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT)
 	clock.tooltip_text = "Активное игровое время"
@@ -426,6 +448,12 @@ func construct() -> void:
 	UI.put(arena,xp_effect,xp_bar.get_rect())
 	xp = UI.strong(UI.label(arena,"",xp_bar.get_rect(),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
 	xp.position.y -= 1
+	camp_view = Camp.new()
+	camp_view.name = "CampView"
+	camp_view.app = self
+	camp_view.z_index = 35
+	camp_view.hide()
+	UI.put(arena,camp_view,Rect2(2,44,616,398))
 	xp.add_theme_color_override("font_shadow_color",Color("#120d14"))
 	xp.add_theme_constant_override("shadow_offset_y",1)
 	tabs = Control.new()
@@ -740,10 +768,10 @@ func synergy_effect_caption(active_synergies: Array) -> String:
 	var effects: Array[String] = []
 	for synergy: Dictionary in active_synergies:
 		match str(synergy.id):
-			"steel_line": effects.append("+6% HP · +8% броня")
-			"melee_duet": effects.append("+8% урона ближ.")
-			"ranged_volley": effects.append("+8% скорости дальн.")
-			"field_medic": effects.append("+12% лечения")
+			"steel_line": effects.append("+6% HP · +8% брони")
+			"melee_duet": effects.append("+8% ближ. урон")
+			"ranged_volley": effects.append("+8% темп дальн.")
+			"field_medic": effects.append("+12% лечение")
 			"arcane_resonance": effects.append("+8% маг. урона")
 	return " · ".join(effects)
 
@@ -753,6 +781,11 @@ func paint_stage_progress(data: Dictionary) -> void:
 	var active_synergies: Array = game.active_synergies()
 	synergy_badge.visible = not active_synergies.is_empty()
 	synergy_badge_text.text = synergy_effect_caption(active_synergies)
+	camp_badge.visible = data.campBuff > 0.0
+	var buff_seconds := ceili(data.campBuff)
+	camp_badge_text.text = "Отдых · %d мин" % ceili(buff_seconds/60.0)
+	if camp_badge.visible:
+		camp_badge.tooltip_text = "+15%% урона отряда\n+20%% золота за бой\nОсталось %02d:%02d:%02d боевого времени" % [buff_seconds/3600,(buff_seconds/60)%60,buff_seconds%60]
 	if not active_synergies.is_empty():
 		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()
 	stage_effect.art = ABYSS_ART if data.abyss else STAGE_ART
@@ -813,7 +846,7 @@ func paint_stage_progress(data: Dictionary) -> void:
 	var bonus := Combat.route_gold_percent(goal if fighting else killed,goal)
 	if bonus > 0:
 		var route_percent := 100 if fighting else floori(float(killed)*100.0/goal)
-		stage_bonus_text.text = "%d%% · +%d%% золота" % [route_percent,bonus]
+		stage_bonus_text.text = "%d%% · +%d%% зол." % [route_percent,bonus]
 		stage_bonus.tooltip_text = "Каждые 20% маршрута дают +5% к золоту за бой. Максимум +20% на текущем круге."
 		stage_bar.tooltip_text += "\nНаграда за прогресс · +%d%% золота" % bonus
 		stage_bonus.show()
@@ -1161,6 +1194,8 @@ func toggle_pause() -> void:
 	commit()
 
 func toggle_farm() -> void:
+	if game.s.campRemaining > 0.0:
+		return
 	if game.s.abyss:
 		if game.finish_abyss("stopped"):
 			commit()
@@ -1182,8 +1217,20 @@ func summon_boss() -> void:
 		commit()
 
 func cast_manual(index: int) -> void:
+	if index >= C.Expansion.FIRST*3:
+		return
 	if game.can_cast(index):
 		game.cast_skill(index)
+		commit()
+
+func open_camp() -> void:
+	if game.start_camp():
+		camp_clock_ms = Time.get_ticks_msec()
+		meter_panel.hide()
+		commit()
+
+func leave_camp() -> void:
+	if game.leave_camp():
 		commit()
 
 func save_now() -> void:
@@ -1232,7 +1279,18 @@ func _process(delta: float) -> void:
 		farm_icon.advance(delta,farm.button_pressed)
 	if testing:
 		return
-	tick_time += minf(.25,delta)
+	var now_ms := Time.get_ticks_msec()
+	var camping: bool = game.s.campRemaining > 0.0
+	if camping:
+		game.advance_camp(float(now_ms-camp_clock_ms)/1000.0)
+		tick_time = 0.0
+		if game.s.campRemaining <= 0.0:
+			if auto_progress.enabled:
+				auto_progress.note("camp","Отряд отдохнул","Возвращаюсь на прежний маршрут с бонусом отдыха.")
+			save_now()
+	else:
+		tick_time += minf(.25,delta)
+	camp_clock_ms = now_ms
 	paint_time += delta
 	save_time += delta
 	game.notice_time = maxf(0,game.notice_time-delta)
@@ -1261,6 +1319,9 @@ func _process(delta: float) -> void:
 
 func paint() -> void:
 	var data: Dictionary = game.s
+	camp_view.refresh()
+	battle.visible = data.campRemaining <= 0.0
+	camp_button.disabled = not game.can_camp()
 	update_meter()
 	gold.text = grouped_gold(int(data.gold))
 	var font_size := 17
@@ -1284,7 +1345,7 @@ func paint() -> void:
 		enemy.text = "БОСС · " + C.BOSSES[data.stage] if data.enemy.b else C.MOBS[data.enemy.get("species",data.stage)]
 	paint_stage_progress(data)
 	objective.text = "Побеждено: %d" % data.abyssWave if data.abyss else ("Кампания завершена" if data.done else ("Печатей: %d" % data.seals if data.stage == 9 else ""))
-	objective.visible = not synergy_badge.visible
+	objective.visible = not synergy_badge.visible and not camp_badge.visible
 	if synergy_badge.visible and not objective.text.is_empty():
 		synergy_badge.tooltip_text = "СИНЕРГИИ ОТРЯДА\n"+game.synergy_tooltip()+"\n\n"+objective.text
 	var seconds := floori(data.abyssElapsed if data.abyss else data.activeTime)

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Expansion = preload("res://scripts/expansion_catalog.gd")
+
 const ZONES = ["Зелёные окраины", "Дозорный мост", "Морозная пустошь", "Ледяной перевал", "Песчаное море", "Погребённый храм", "Базальтовые глубины", "Пещера магмы", "Врата бездны", "Трон Пустого короля"]
 const MOBS = ["Зелёный слизень", "Мостовой волк", "Морозный лучник", "Ледяной копейщик", "Песчаный скорпион", "Песчаный заклинатель", "Лавовый панцирник", "Огненный бес", "Обсидиановый рыцарь", "Огненный призрак"]
 const BOSSES = ["Аметистовый слизень", "Трёхглазый вожак", "Ледяная виверна", "Король изморози", "Золотой скорпион", "Песчаный лич", "Магмовый исполин", "Крылатый изверг", "Обсидиановый маршал", "Пустой король"]
@@ -67,7 +69,7 @@ const HERO_ROLE_TAGS := [
 	["tank"], ["support","magic"], ["ranged"], ["melee"],
 	["tank"], ["support","magic"], ["support","magic"], ["tank"],
 	["ranged"], ["melee"], ["ranged","magic"], ["melee"]
-]
+] + Expansion.ROLES
 const SYNERGY_COLOR := Color("#f0a04e")
 const SYNERGIES := [
 	{"id":"steel_line","name":"Стальная линия","short":"СТАЛЬ","role":"tank","required":2,"desc":"+6% здоровья и +8% брони всему отряду."},
@@ -101,18 +103,18 @@ const REN_DASH_EDGE := 319.0
 const PARTY_LIMIT := 3
 const WEAPON_SLOTS := 2
 const EQUIPMENT_SLOTS := 8
-const HERO_IDS = ["knight","priest","gunner","assassin","succubus","runemage","lina","klin","archer","swordsman","noon","samurai"]
-const HEROES = ["Альдер · Рыцарь","Сера · Жрица","Руби · Стрелок","Шейд · Ассасин","Лилит · Суккуб","Каэль · Руновед","Лина · Ткачиха жизни","Клин · Белый бастион","Эйра · Лесная лучница","Вейн · Багряный клинок","Нун · Лисье пламя","Рэн · Синяя катана"]
-const SHORT = ["Альдер","Сера","Руби","Шейд","Лилит","Каэль","Лина","Клин","Эйра","Вейн","Нун","Рэн"]
-const HERO_CLASSES = ["Танк","Поддержка · целитель","Дальний бой · ДД","Ближний бой · ДД","Танк · контроль","Поддержка · руны","Поддержка · распределение HP","Танк · энергополе","Дальний бой · ДД","Ближний бой · ДД","Дальний бой · ДД","Ближний бой · ДД"]
-const HERO_COLORS = [Color("#65acff"),Color("#ffac59"),Color("#ef5e72"),Color("#be93ee"),Color("#e576b0"),Color("#63dadc"),Color("#ffe093"),Color("#86dfff"),Color("#a3dd76"),Color("#e57668"),Color("#ff8144"),Color("#69c8ff")]
-const ATTACK_RANGES = [30.0,142.0,132.0,27.0,39.0,146.0,137.0,35.0,116.0,48.0,123.0,33.0]
-const PORTRAITS = ["portrait","priest_portrait","gunner_portrait","assassin_portrait","succubus_portrait","runemage_portrait","lina_portrait","klin_portrait","archer_portrait","swordsman_portrait","noon_portrait","samurai_portrait"]
+const HERO_IDS = ["knight","priest","gunner","assassin","succubus","runemage","lina","klin","archer","swordsman","noon","samurai"] + Expansion.IDS
+const HEROES = ["Альдер — Рыцарь короны","Сера — Жрица света","Руби — Стрелок гвардии","Шейд — Ассасин теней","Лилит — Суккуб ночи","Каэль — Руновед башни","Лина — Ткачиха жизни","Клин — Белый бастион","Эйра — Лесная лучница","Вейн — Багряный клинок","Нун — Лисье пламя","Рэн — Синяя катана"] + Expansion.NAMES
+const SHORT = ["Альдер","Сера","Руби","Шейд","Лилит","Каэль","Лина","Клин","Эйра","Вейн","Нун","Рэн"] + Expansion.SHORT
+const HERO_CLASSES = ["Танк","Поддержка · целитель","Дальний бой · ДД","Ближний бой · ДД","Танк · контроль","Поддержка · руны","Поддержка · распределение HP","Танк · энергополе","Дальний бой · ДД","Ближний бой · ДД","Дальний бой · ДД","Ближний бой · ДД"] + Expansion.CLASSES
+const HERO_COLORS = [Color("#65acff"),Color("#ffac59"),Color("#ef5e72"),Color("#be93ee"),Color("#e576b0"),Color("#63dadc"),Color("#ffe093"),Color("#86dfff"),Color("#a3dd76"),Color("#e57668"),Color("#ff8144"),Color("#69c8ff")] + Expansion.COLORS
+const ATTACK_RANGES = [30.0,142.0,132.0,27.0,39.0,146.0,137.0,35.0,116.0,48.0,123.0,33.0] + Expansion.RANGES
+const PORTRAITS = ["portrait","priest_portrait","gunner_portrait","assassin_portrait","succubus_portrait","runemage_portrait","lina_portrait","klin_portrait","archer_portrait","swordsman_portrait","noon_portrait","samurai_portrait"] + Expansion.PORTRAITS
 const LEGENDARY := 3
 const VOID := 6
 const RARITY = ["Обычный","Редкий","Эпический","Легендарный","Божественный","Запредельный","Пустотный"]
 const RARITY_COLORS = [Color("#b8c2c9"),Color("#62b9ff"),Color("#c594ff"),Color("#ffc45c"),Color("#53e5d3"),Color("#fcfcff"),Color("#b0a7be")]
-const SLOTS = [["Меч","Щит"], ["Посох","Книга"], ["Пушка","Боеприпасы"],["Правый кинжал","Левый кинжал"],["Плеть","Печать"],["Жезл","Гримуар"],["Веретено","Катушка"],["Резонатор","Проектор"],["Лук","Колчан"],["Двуручник","Ножны"],["Жезл","Сфера"],["Катана","Ножны"]]
+const SLOTS = [["Меч","Щит"], ["Посох","Книга"], ["Пушка","Боеприпасы"],["Правый кинжал","Левый кинжал"],["Плеть","Печать"],["Жезл","Гримуар"],["Веретено","Катушка"],["Резонатор","Проектор"],["Лук","Колчан"],["Двуручник","Ножны"],["Жезл","Сфера"],["Катана","Ножны"]] + Expansion.SLOTS
 const SHARED_SLOTS = ["Доспех","Шлем","Перчатки","Сапоги","Кольцо","Амулет"]
 const WEAPONS = [
 	[["Клинок","Меч стража","Клык дракона","Светоч зари"],["Щит","Щит дозора","Эгида тьмы","Бастион вечности"]],
@@ -127,7 +129,7 @@ const WEAPONS = [
 	[["Длинный меч","Багряная сталь","Королевский двуручник","Клинок Алой короны"],["Кожаные ножны","Ножны стража","Алые ножны","Ножны королевского палача"]],
 	[["Огненный жезл","Искра кузни","Хвост кометы","Сердце солнца"],["Угольная сфера","Пламенный глаз","Сфера феникса","Горящее небо"]],
 	[["Синяя катана","Кромка реки","Тихая молния","Лунный водопад"],["Синие ножны","Лазурные ножны","Ножны ветра","Покой клинка"]]
-]
+] + Expansion.WEAPONS
 const ARMOR = [
 	["Латы","Доспех дозора","Панцирь бездны","Облачение короля"],["Шлем","Шлем дозора","Шлем бездны","Корона стража"],
 	["Перчатки","Латные рукавицы","Руки пламени","Хватка титана"],["Сапоги","Сапоги стража","Шаг тени","Путь короля"],
@@ -170,7 +172,7 @@ const UPPER_TALENTS = [
 	[["Тяжёлая сталь","damage",.046],["Старинная закалка","armor",.048],["Вторая жизнь","health",.047],["Решимость","res",.018],["Молниеносный хват","speed",.033],["Алый приговор","damage",.054]],
 	[["Живой уголь","damage",.042],["Вспышка","speed",.028],["Чуткие уши","dodge",.014],["Огнестойкость","res",.018],["Вулкан","damage",.055],["Яростное сердце","health",.055]],
 	[["Тихий шаг","dodge",.014],["Прямая кромка","damage",.041],["Ритм ножен","speed",.029],["Стальной дух","res",.019],["Синий серп","damage",.052],["Чёрный взгляд","crit",.021]]
-]
+] + [Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER]
 const UPPER_STAT_INFO = {
 	"armor":["к броне","item3"],"health":["к максимальному здоровью","newtalent8"],"damage":["к урону атаки","newtalent6"],
 	"res":["к сопротивлению магии","item7"],"crit":["к шансу критического удара","newtalent5"],
@@ -189,7 +191,7 @@ static func talent_price(index: int) -> int:
 
 static func talent(hero: int, index: int) -> Array:
 	if index < BASE_TALENT_COUNT:
-		return TALENTS[hero][index]
+		return Expansion.talent(hero,index) if hero >= Expansion.FIRST else TALENTS[hero][index]
 	var upgrade: Array = UPPER_TALENTS[hero][index-BASE_TALENT_COUNT]
 	var stat: String = upgrade[1]
 	var relative := stat in ["health","damage","armor","speed"]
@@ -203,6 +205,8 @@ static func format_percent(number: float) -> String:
 	return ("%.1f" % number).trim_suffix(".0").replace(".",",")
 
 static func talent_icon(hero: int, index: int) -> String:
+	if hero >= Expansion.FIRST and index < BASE_TALENT_COUNT:
+		return "exp%d_%d" % [hero,index+5]
 	if hero == RUNEMAGE:
 		return "talent_duo_%d" % [0,2,2,1,1,2,3,0,0,2,2,1,2,3][index]
 	if hero == SUCCUBUS:
@@ -262,8 +266,8 @@ const ACTIVE = [
 	["Синий вихрь","Рэн исчезает и последовательно атакует каждого врага дважды по 65% силы атаки. Затем возвращается на свою позицию.","samurai_flurry","damage"],
 	["Лазурный выпад","Рэн готовится, прорезает весь строй рывком и возвращается в дыму. Каждая цель на пути получает 150% силы атаки.","samurai_dash","damage"],
 	["Открытая рана","Пассивно. Каждый удар Рэна накладывает заряд кровотечения на 5 сек., до 5 зарядов. Каждый заряд наносит 7% силы атаки в секунду.","samurai_bleed","damage"]
-]
-const COOLDOWNS = [12,10,24,8,18,14,11,16,24,12,20,13,12,23,10,13,12,17,16,11,12,10,9,20,10,15,18,11,17,20,16,7,22,18,12,0]
+] + Expansion.ACTIVE
+const COOLDOWNS = [12,10,24,8,18,14,11,16,24,12,20,13,12,23,10,13,12,17,16,11,12,10,9,20,10,15,18,11,17,20,16,7,22,18,12,0] + Expansion.COOLDOWNS
 
 static func skill_description(index: int) -> String:
 	if index in PASSIVE_SKILLS:
@@ -287,7 +291,7 @@ const LEGACY_HIGH_EFFECTS = {
 }
 
 static func legacy_limit(key: String,tier: int) -> int:
-	return int(LEGACY[key][3+tier]) if tier < 2 else 3
+	return HERO_IDS.size() if key == "slots" and tier == 0 else (int(LEGACY[key][3+tier]) if tier < 2 else 3)
 
 static func legacy_required(key: String,tier: int) -> int:
 	return 4 if key == "slots" and tier == 1 else legacy_limit(key,tier-1)
@@ -300,6 +304,8 @@ static func slot_name(hero: int, slot: int) -> String:
 	return SLOTS[hero][slot] if slot < 2 else SHARED_SLOTS[slot - 2]
 
 static func item_icon(hero: int, slot: int) -> String:
+	if hero >= Expansion.FIRST and slot < WEAPON_SLOTS:
+		return "exp%d_%d" % [hero,slot+19]
 	if hero == 1 and slot < 2:
 		return ["item_staff","item_book"][slot]
 	if hero == 2 and slot < 2:

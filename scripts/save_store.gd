@@ -244,6 +244,9 @@ func install(game, raw: Dictionary) -> bool:
 			data[key] = safe_number(value,fallback)
 		elif key in Progress.TALENT_KEYS or key in ["cleared","knightExtra","cool","gunnerCD","assassinCD","succubusCD","runemageCD","linaCD","klinCD","archerCD","swordsmanCD","noonCD","samuraiCD"]:
 			data[key] = clean_array(value,fallback)
+	data.expansionCD = clean_array(raw.get("expansionCD"),data.expansionCD)
+	for index in range(data.expansionCD.size()):
+		data.expansionCD[index] = clampf(data.expansionCD[index],0.0,Progress.C.Expansion.COOLDOWNS[index])
 	data.relics = clean_array(raw.get("relics"),data.relics)
 	data.relicSlots = clean_array(raw.get("relicSlots"),data.relicSlots)
 	data.relicPhoenixUsed = raw.get("relicPhoenixUsed") == true
@@ -297,8 +300,7 @@ func install(game, raw: Dictionary) -> bool:
 		data.heroX[hero] = clampf(data.heroX[hero],-1,390)
 	if raw.get("meta") is Dictionary:
 		for key in Progress.C.LEGACY:
-			var bounds: Array = Progress.C.LEGACY[key]
-			data.meta[key] = clampi(safe_number(raw.meta.get(key),int(data.meta[key])),1 if key == "slots" else 0,bounds[3])
+			data.meta[key] = clampi(safe_number(raw.meta.get(key),int(data.meta[key])),1 if key == "slots" else 0,Progress.C.legacy_limit(key,0))
 			for tier in range(1,Progress.LEGACY_GROUPS.size()):
 				var group: String = Progress.LEGACY_GROUPS[tier]
 				if raw.meta.get(group) is Dictionary:
@@ -426,6 +428,9 @@ func install(game, raw: Dictionary) -> bool:
 	if not raw.has("profileXp"):
 		data.profileXp = data.total+24*data.friend_records.bosses
 	data.profileXp = clampi(data.profileXp,0,Progress.PROFILE_XP_CAP)
+	data.campRemaining = clampf(data.campRemaining,0.0,game.CAMP_REST_SECONDS)
+	data.campBuff = clampf(data.campBuff,0.0,game.CAMP_BUFF_SECONDS)
+	data.campRetry = clampf(data.campRetry,0.0,data.activeTime+600.0)
 	data.heroCostumes = clean_array(raw.get("heroCostumes"),data.heroCostumes)
 	data.bondRoutes = clean_array(raw.get("bondRoutes"),data.bondRoutes)
 	data.bondFollowups = clean_array(raw.get("bondFollowups"),data.bondFollowups)
@@ -498,6 +503,7 @@ func install(game, raw: Dictionary) -> bool:
 		if not best.is_empty() and float(best.get("time",0.0)) > 0.0 and float(best.time) < 30.0:
 			data.petFastBoss = true
 	game.s = data
+	game.expansion = game.ExpansionCombat.new()
 	game.migrate_relics()
 	game.s.balanceRevision = Progress.C.BALANCE_REVISION
 	if safe_number(raw.get("balanceRevision"),0) < 2:
@@ -512,6 +518,10 @@ func install(game, raw: Dictionary) -> bool:
 	if game.s.enemy == null or not game.active(Progress.C.ASSASSIN):
 		data.shadowTime = 0.0
 	game.recover_downed_allies()
+	if game.s.enemy != null:
+		data.vacatedHealth = clean_array(raw.get("vacatedHealth"),data.vacatedHealth)
+		for position in range(data.vacatedHealth.size()):
+			data.vacatedHealth[position] = clampf(data.vacatedHealth[position],0,1)
 	if game.s.enemy != null and not raw.get("heroX") is Array:
 		var elapsed := clampf(data.cycle,0,2.0)
 		while elapsed > 0:
@@ -590,6 +600,10 @@ static func friend_token(value: Variant) -> bool:
 	return value is String and value.length() == 32 and value.to_lower() == value and value.is_valid_hex_number(false)
 
 func simulate_offline(game, elapsed: float) -> Dictionary:
+	if game.s.campRemaining > 0.0 and elapsed > 0.0:
+		var camp_elapsed := minf(elapsed,game.s.campRemaining)
+		game.advance_camp(camp_elapsed)
+		elapsed -= camp_elapsed
 	if elapsed <= 15 or game.s.paused or game.s.starterPending:
 		return {}
 	var simulation = game.get_script().new()
@@ -636,7 +650,7 @@ func simulate_offline(game, elapsed: float) -> Dictionary:
 		"profile_xp":simulation.s.profileXp-game.s.profileXp}
 	simulation.record_progress("offline_summary",{"elapsed":elapsed,"simulated":report.simulated,"rate":OFFLINE_RATE,
 		"gold":report.gold,"defeated":report.defeated,"items":report.items,"seals":report.seals,"profile_xp":report.profile_xp})
-	for key in ["gold","total","profileXp","profileXpFraction","seals","sealMeter","sealCell","bag","time","logs"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
+	for key in ["gold","total","profileXp","profileXpFraction","seals","sealMeter","sealCell","bag","time","logs","campBuff"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
 		game.s[key] = simulation.s[key]
 	game.encounter_serial = simulation.encounter_serial
 	for member: Dictionary in heroes:

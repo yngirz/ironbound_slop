@@ -12,10 +12,11 @@ const MODE_GOLD:= 1
 const MODES:= ["Прохождение", "Фарм золота"]
 const FARM_SAMPLE_SECONDS:= 120.0
 const STRATEGIES:= ["Сбалансированный", "Выживание", "Быстрая зачистка", "Двойная поддержка"]
-const TANKS:= [C.KNIGHT, C.KLIN, C.SUCCUBUS]
-const SUPPORT:= [C.PRIEST, C.RUNEMAGE, C.LINA]
-const DAMAGE:= [C.GUNNER, C.ARCHER, C.SWORDSMAN, C.ASSASSIN, C.NOON, C.SAMURAI]
-const RECRUIT_ORDER:= [C.PRIEST, C.GUNNER, C.KLIN, C.ARCHER, C.RUNEMAGE, C.LINA, C.SWORDSMAN, C.SUCCUBUS, C.ASSASSIN, C.NOON, C.SAMURAI]
+const TANKS:= [C.KNIGHT, C.KLIN, C.SUCCUBUS, C.Expansion.EXECUTIONER, C.Expansion.QUEEN]
+const SUPPORT:= [C.PRIEST, C.RUNEMAGE, C.LINA, C.Expansion.GUIDE, C.Expansion.MOTH]
+const DAMAGE:= [C.GUNNER, C.ARCHER, C.SWORDSMAN, C.ASSASSIN, C.NOON, C.SAMURAI, C.Expansion.WITCH, C.Expansion.ARCHIVIST, C.Expansion.HARLEQUIN]
+const RECRUIT_ORDER:= [C.PRIEST, C.GUNNER, C.KLIN, C.ARCHER, C.RUNEMAGE, C.LINA, C.SWORDSMAN, C.SUCCUBUS, C.ASSASSIN, C.NOON, C.SAMURAI,
+	C.Expansion.WITCH, C.Expansion.GUIDE, C.Expansion.ARCHIVIST, C.Expansion.EXECUTIONER, C.Expansion.HARLEQUIN, C.Expansion.QUEEN, C.Expansion.MOTH]
 const STRATEGY_RECRUITS:= [[], [C.KLIN], [C.ARCHER, C.SWORDSMAN], [C.RUNEMAGE, C.LINA]]
 
 var game
@@ -179,7 +180,7 @@ func note(event: String, action: String, reason: String, details:= {}) -> void :
 		recent.remove_at(0)
 
 func tick(delta: float) -> bool:
-	if not enabled or game.s.paused:
+	if not enabled or game.s.paused or game.s.campRemaining > 0.0:
 		return false
 	elapsed += delta
 	if elapsed < DECISION_INTERVAL:
@@ -190,6 +191,9 @@ func tick(delta: float) -> bool:
 func decide() -> bool:
 	var now:= float(game.s.activeTime)
 	var safe: bool = game.s.enemy == null and not game.s.attempt
+	if safe and not game.s.abyss and not game.s.done and game.s.rest <= 0.0 and game.profile_level() >= 3 and game.s.campBuff <= 0.0 and game.s.campRetry <= now and game.start_camp():
+		note("camp","Отряд отдыхает","30 минут до возобновления похода. Отдых усиливает урон и золото за бой.")
+		return true
 	var changed:= observe(now)
 	if not party_locked and safe and game.profile_access_level() >= 3 and ensure_frontline():
 		return true

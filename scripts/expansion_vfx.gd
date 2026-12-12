@@ -1,0 +1,263 @@
+extends RefCounted
+
+const N = preload("res://scripts/expansion_catalog.gd")
+const SPRITES = preload("res://assets/expansion_battle.png")
+const Rig = preload("res://scripts/expansion_rig.gd")
+const BURSTS = preload("res://assets/expansion_bursts.png")
+const BURST_SIZE := [69.0,72.0,99.0,68.0,63.0,74.0,77.0]
+static var halo: GradientTexture2D
+static var veil: ImageTexture
+
+# A tapered feather with a bright spine and translucent, split barbs.
+static func plume(canvas: CanvasItem, at: Vector2, axis: Vector2, width: float, tint: Color) -> void:
+	if veil == null:
+		var texture := Image.create(32,64,false,Image.FORMAT_RGBA8)
+		for y in range(64):
+			var u := y/63.0
+			var envelope := pow(sin(PI*u),.72)
+			for x in range(32):
+				var v := (x-15.5)/15.5
+				var distance := absf(v+.28*sin(TAU*u))
+				var edge := distance/maxf(.001,envelope*.68)
+				var thread := .76+.24*cos(48*u+edge*6)
+				var alpha := (1.0-smoothstep(.15,1.0,edge))*thread*envelope
+				var core := 1.0-smoothstep(.0,.14,distance)
+				texture.set_pixel(x,y,Color(1,1,1,alpha+core*envelope*.34))
+		veil = ImageTexture.create_from_image(texture)
+	var side := axis.orthogonal().normalized()*width*.5
+	var mid := at+axis
+	canvas.draw_polygon(PackedVector2Array([at-side,at+side,mid+side,mid-side]),PackedColorArray([tint]),PackedVector2Array([Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN]),veil)
+
+static func soul(canvas: CanvasItem, at: Vector2, clock: float, size: float, alpha: float) -> void:
+	var aqua := Color("#3ffadf",alpha)
+	glow(canvas,at,Vector2(27,30)*size,aqua,alpha*.8)
+	for i in range(3):
+		var sway := sin(clock*5+i*2.1)*5.0
+		var tail := Vector2(sway+(i-1)*3,-13.0-i*2.5)*size
+		plume(canvas,at+Vector2(0,4)*size,tail,11*size,Color("#70ffe9",alpha*.87))
+	glow(canvas,at,Vector2(10,14)*size,Color("#e2ffff"),alpha)
+	glow(canvas,at,Vector2(6,9)*size,Color.WHITE,alpha)
+	for i in range(3):
+		var u := fposmod(clock*.72+i*.333,1.0)
+		var mote := at+Vector2(sin(i*4+u*5)*7,-19*u)*size
+		glow(canvas,mote,Vector2(4,5)*size,Color("#cbffff"),alpha*sin(u*PI))
+
+static func mantle(canvas: CanvasItem, point: Vector2, owner: int, clock: float, alpha: float) -> void:
+	var tint: Color = N.COLORS[owner-N.FIRST]
+	var silk := owner == N.MOTH
+	glow(canvas,point+Vector2(0,15),Vector2(48,22),tint,alpha*.48)
+	for sign_x in [-1,1]:
+		for i in range(3):
+			var phase := clock*3.4+i*.84
+			var base := point+Vector2(sign_x*(5+i*3),24-i*3)
+			var reach := 14.0+sin(phase)*2.8
+			var axis := Vector2(sign_x*(reach-i*3),-31-i*4+cos(phase)*3)
+			if silk:
+				axis.x += sign_x*(4+sin(clock*5)*3)
+			plume(canvas,base,axis,15.0-i,Color(tint,alpha*.81))
+			plume(canvas,base,axis*.93,5.0,Color(tint.lightened(.72),alpha*.9))
+			var u := fposmod(clock*.55+i*.333,1.0)
+			glow(canvas,base+axis*u,Vector2(5,7),tint.lightened(.68),alpha*sin(PI*u))
+	if silk:
+		burst(canvas,N.MOTH,point+Vector2(0,15),19+sin(clock*4)*2,.52,alpha)
+
+
+static func draw_effect(canvas: CanvasItem, event: Dictionary) -> void:
+	var hero: int = event.hero
+	var t := clampf(event.age/maxf(.05,event.lifetime),0.0,1.0)
+	var slot: int = event.slot
+	var tint: Color = N.COLORS[hero-N.FIRST]
+	var at := Vector2(clampf(event.x,5,315),96)
+	var follow: int = event.get("follow",-1)
+	if follow >= 0:
+		at = canvas.aura_center(follow)+Vector2(0,23)
+	var opacity := smoothstep(0,.15,t)*(1-smoothstep(.55,1.0,t))
+	var radius := (9.0+25.0*t)*(1.25 if slot == 2 else 1.0)
+	if event.phase == "charge":
+		mist(canvas,at,t,tint,opacity*.62,18.0)
+		return
+	var punch := 1.0-smoothstep(.2,.52,t)
+	var size: float = BURST_SIZE[hero-N.FIRST]
+	if slot < 0:
+		size *= .44
+	elif slot == 2:
+		size *= 1.16
+	elif event.phase == "blessing":
+		size *= .67
+	var center := at-Vector2(0,minf(41,size*.38)+t*5)
+	if hero == N.ARCHIVIST and slot == 2:
+		center.x = clampf(center.x,49,271)
+		size *= 1.12
+	glow(canvas,center,Vector2(size,size*.84),tint,opacity*(.39+.32*punch))
+	if hero == N.GUIDE:
+		for i in range(3 if slot == 2 else 1):
+			var drift := Vector2(sin(t*TAU+i*2.1)*12,19-32*t)
+			soul(canvas,center+drift,t*3+i,size/42.0,opacity)
+	else:
+		burst(canvas,hero,center,size,t,opacity)
+	match hero:
+		N.WITCH:
+			if slot in [0,2]:
+				for side in [-1,1]:
+					var hand_size := size*.61
+					var ground := at+Vector2(side*size*.28,-hand_size*.36)
+					burst(canvas,hero,ground,hand_size,clampf(t*1.25-.09,0,1),opacity*.91)
+			var crack := PackedVector2Array([at-Vector2(radius,0),at-Vector2(12,2),at-Vector2(6,-2),at,at+Vector2(8,-4),at+Vector2(15,1),at+Vector2(radius,0)])
+			canvas.draw_polyline(crack,Color("#310b43",opacity),4.4,true)
+			canvas.draw_polyline(crack,Color("#f475ff",opacity),2.0,true)
+			canvas.draw_polyline(crack,Color("#fff0ff",opacity*punch),.75,true)
+			wisps(canvas,at-Vector2(0,12),t,radius,tint,opacity,7)
+		N.GUIDE:
+			mist(canvas,at,t,tint,opacity,size*.53)
+		N.ARCHIVIST:
+			for i in range(7):
+				var u := fposmod(t+i*.316,1.0)
+				var feather := center+Vector2(sin(i*2.7+u)*size*.48,(u-.5)*size*.78)
+				var tip := Vector2.from_angle(i+u*5.0)*5.0
+				var side := tip.orthogonal()*.33
+				canvas.draw_colored_polygon(PackedVector2Array([feather-tip,feather+side,feather+tip,feather-side]),Color("#d78bff",opacity*sin(u*PI)))
+		N.EXECUTIONER:
+			glow(canvas,at,Vector2(size*1.6,15),Color("#ff6929"),opacity*.9)
+			for i in range(11):
+				var spark := at+Vector2((i-5)*size*.13*t,-absf(sin(i*7.1))*size*.60*4*t*(1-t))
+				canvas.draw_circle(spark,1.6-t,Color("#ffc175",opacity))
+		N.HARLEQUIN:
+			if slot == 2:
+				ghost(canvas,at.x-10+16*t,opacity*.72,9)
+			for i in range(5 if slot == 2 else 3):
+				var air := at-Vector2(0,16)+Vector2.from_angle(i*2.39+t*4.1)*radius
+				var card := PackedVector2Array([air+Vector2(-2,-4),air+Vector2(3,-3),air+Vector2(2,4),air+Vector2(-3,3)])
+				canvas.draw_colored_polygon(card,Color(tint,opacity*.82))
+				canvas.draw_line(air-Vector2(0,2),air+Vector2(0,2),Color("#ffe9f4",opacity*.77),.8)
+		N.QUEEN:
+			mist(canvas,at,t,Color("#ffb347"),opacity*.65,size*.4)
+			wisps(canvas,center,t,radius,tint,opacity,7)
+		N.MOTH:
+			for side in [-1,1]:
+				var flutter := center+Vector2(side*size*.43*t,-t*21+sin(t*12)*4)
+				burst(canvas,hero,flutter,18+sin(t*PI)*8,.53,opacity*.85)
+			wisps(canvas,center,t,radius,tint,opacity,10)
+
+static func burst(canvas: CanvasItem, hero: int, center: Vector2, width: float, t: float, alpha: float) -> void:
+	var phase := clampf(t*3.65,0,3)
+	var frame := floori(phase)
+	var blend := smoothstep(.0,1.0,phase-frame)
+	var extent := Vector2.ONE*width*(.69+.31*smoothstep(0,.52,t))
+	var dest := Rect2(center-extent*.5,extent)
+	for i in range(2):
+		var weight := blend if i == 1 else 1.0-blend
+		if weight > .001:
+			var source := Rect2((frame+i)*160,(hero-N.FIRST)*160,160,160)
+			canvas.draw_texture_rect_region(BURSTS,dest,source,Color(1,1,1,alpha*sqrt(weight)))
+
+static func mist(canvas: CanvasItem, base: Vector2, t: float, tint: Color, strength: float, radius: float) -> void:
+	for i in range(7):
+		var age := fposmod(t+i*.381,1.0)
+		var offset := Vector2(sin(i*3.7+age*2.4)*radius*.75,-age*radius)
+		var dimensions := Vector2(1.35,.78)*radius*(.54+age)
+		glow(canvas,base+offset,dimensions,tint.lightened(age*.48),strength*sin(age*PI)*.64)
+
+static func glow(canvas: CanvasItem, at: Vector2, dimensions: Vector2, tint: Color, strength: float) -> void:
+	if halo == null:
+		var gradient := Gradient.new()
+		gradient.offsets = PackedFloat32Array([0.0,.18,.52,1.0])
+		gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,.65),Color(1,1,1,.19),Color(1,1,1,0)])
+		halo = GradientTexture2D.new()
+		halo.gradient = gradient
+		halo.width = 96
+		halo.height = 96
+		halo.fill = GradientTexture2D.FILL_RADIAL
+		halo.fill_from = Vector2(.5,.5)
+		halo.fill_to = Vector2(.99,.5)
+	canvas.draw_texture_rect(halo,Rect2(at-dimensions*.5,dimensions),false,Color(tint,strength))
+
+static func floor_ring(canvas: CanvasItem, at: Vector2, radius: float, tint: Color, alpha: float, turn: float) -> void:
+	for segment in range(3):
+		var ring := PackedVector2Array()
+		for i in range(11):
+			var angle := segment*TAU/3+i*.16+turn
+			ring.append(at+Vector2(cos(angle)*radius,sin(angle)*radius*.28))
+		canvas.draw_polyline(ring,Color(tint,alpha*.3),3.2,true)
+		canvas.draw_polyline(ring,Color(tint.lightened(.4),alpha),.8,true)
+
+static func draw_shot(canvas: CanvasItem, event: Dictionary, target: Vector2, t: float) -> void:
+	var origin: Vector2 = event.origin
+	var line := (target-origin).normalized()
+	var tint: Color = N.COLORS[int(event.hero)-N.FIRST]
+	var at := origin.lerp(target,t)
+	if event.hero == N.HARLEQUIN:
+		at.y -= sin(t*PI)*11.0
+	var trail := origin.lerp(target,maxf(0.0,t-.27))
+	if event.hero == N.HARLEQUIN:
+		trail.y -= sin(maxf(0.0,t-.27)*PI)*11.0
+	glow(canvas,at,Vector2(19,15),tint,.94)
+	for i in range(5):
+		var u := i*.2
+		glow(canvas,trail.lerp(at,u),Vector2(6,6)*(1+u),tint,.2+.55*u)
+	if event.hero == N.GUIDE:
+		soul(canvas,at,t,.76,1)
+		return
+	burst(canvas,event.hero,at,18,.48,.94)
+	if event.hero == N.HARLEQUIN:
+		var side := line.orthogonal()
+		var card := PackedVector2Array([at+line*4+side*2.6,at+line*4-side*2.6,at-line*4-side*2.6,at-line*4+side*2.6])
+		canvas.draw_colored_polygon(card,[Color("#ef7091"),Color("#e7bdff"),Color("#ffb773")][int(event.style)])
+		canvas.draw_line(at-side,at+side,Color("#fff2dd"),1.0,true)
+	else:
+		canvas.draw_circle(at,2.7,tint.lightened(.42),true,-1,true)
+		canvas.draw_circle(at+line*.6,1.4,Color("#fff2ff"),true,-1,true)
+
+static func wisps(canvas: CanvasItem, center: Vector2, t: float, radius: float, tint: Color, alpha: float, count: int) -> void:
+	for i in range(count):
+		var direction := Vector2.from_angle(i*TAU/count+t)
+		var point := center+direction*radius*.95+Vector2(0,-8*t)
+		canvas.draw_circle(point,1.2+1.4*(1-t),Color(tint,alpha*.8),true,-1,true)
+
+static func sustain(canvas: CanvasItem, g, clock: float) -> void:
+	var state = g.expansion
+	var time: float = g.s.time
+	var breathe := .72+.20*sin(clock*4.0)
+	if state.iron_until > time and state.alive(g,N.EXECUTIONER):
+		var anchor: Vector2 = canvas.aura_center(N.EXECUTIONER)+Vector2(0,22)
+		glow(canvas,anchor-Vector2(0,23),Vector2(65,70),Color("#ff492e"),breathe*.57)
+		floor_ring(canvas,anchor,24.0,Color("#ffaa72"),breathe,clock*2)
+		for i in range(5):
+			var start := anchor+Vector2(-13+i*6,-34+sin(clock*3+i*8)*7)
+			var crack := PackedVector2Array([start,start+Vector2(3,5),start+Vector2(1,8),start+Vector2(4,12)])
+			canvas.draw_polyline(crack,Color("#f2472e",breathe*.8),2.1,true)
+			canvas.draw_polyline(crack,Color("#ffe5a0",breathe*.7),.7,true)
+	for hero: int in g.living_party():
+		var effects: Dictionary = state.hero_effects.get(hero,{})
+		var point: Vector2 = canvas.aura_center(hero)
+		if effects.get("cocoon",0.0) > time:
+			glow(canvas,point,Vector2(49,62),Color("#ff9cd8"),breathe*.50)
+			burst(canvas,N.MOTH,point,56,.52,breathe*.60)
+		elif effects.get("shield",0.0) > 0.0 and effects.get("shield_until",0.0) > time:
+			var owner: int = effects.get("owner",N.GUIDE)
+			mantle(canvas,point,owner,clock,breathe*smoothstep(0,.35,effects.shield_until-time))
+		if state.blessing_until > time:
+			mist(canvas,point+Vector2(0,24),clock*.42,Color("#62ffdf"),breathe*.74,16.0)
+	if not state.decoy.is_empty():
+		var remaining: float = state.decoy.until-g.s.time
+		var alpha := minf(1.0,remaining*3.0)*(.49+.12*sin(clock*7.0))
+		ghost(canvas,float(state.decoy.x),alpha,0)
+	if state.link.size() == 2 and state.link_until > g.s.time:
+		var left: Vector2 = canvas.aura_center(state.link[0])+Vector2(0,6)
+		var right: Vector2 = canvas.aura_center(state.link[1])+Vector2(0,6)
+		var points := PackedVector2Array()
+		for i in range(13):
+			var phase := i/12.0
+			points.append(left.lerp(right,phase)+Vector2(0,sin(phase*PI)*sin(phase*7+clock*5)*5))
+		for i in range(0,points.size(),2):
+			glow(canvas,points[i],Vector2(18,12),Color("#78e2d5"),.42+.2*sin(clock*4+i))
+	if state.guardian_until > time and canvas.guardian_position != Vector2.ZERO:
+		soul(canvas,canvas.guardian_position,clock,1.07,smoothstep(0,.32,state.guardian_until-time))
+
+	if state.throne > 0.0 and state.throne_until > time:
+		var crown: Vector2 = canvas.aura_center(N.QUEEN)+Vector2(0,-14+sin(clock*2)*2)
+		burst(canvas,N.QUEEN,crown,58,.55,breathe*.64)
+
+static func ghost(canvas: CanvasItem, x: float, opacity: float, frame: int) -> void:
+	var dimensions := Rig.CELL*Rig.scale_for(N.HARLEQUIN)
+	canvas.draw_texture_rect_region(SPRITES,Rect2(x-dimensions.x*.5,101-dimensions.y,dimensions.x,dimensions.y),
+		Rect2(Vector2(frame,N.HARLEQUIN-N.FIRST)*Rig.CELL,Rig.CELL),Color("#e79dff",opacity))

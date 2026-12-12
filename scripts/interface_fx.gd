@@ -107,7 +107,7 @@ func _draw() -> void:
 	if is_instance_valid(frame):
 		draw_frame_glint(frame.get_global_rect())
 	if is_instance_valid(hovered) and hovered.is_visible_in_tree() and not hovered.has_meta("own_hover_fx"):
-		draw_hover(hovered.get_global_rect(),accent(hovered),hovered is BaseButton and hovered.disabled)
+		draw_hover(clipped_rect(hovered),accent(hovered),hovered is BaseButton and hovered.disabled)
 	for link in talent_lights:
 		var talent := link.get_ref() as Control
 		if is_instance_valid(talent) and talent.is_visible_in_tree() and visible_area(talent):
@@ -117,6 +117,15 @@ func _draw() -> void:
 	for entry in orders:
 		draw_trade(entry)
 
+
+func clipped_rect(control: Control) -> Rect2:
+	var rect := control.get_global_rect()
+	var ancestor := control.get_parent_control()
+	while ancestor != null:
+		if ancestor.clip_contents or ancestor is ScrollContainer:
+			rect = rect.intersection(ancestor.get_global_rect())
+		ancestor = ancestor.get_parent_control()
+	return rect
 
 func visible_area(talent: Control) -> bool:
 	var ancestor := talent.get_parent_control()

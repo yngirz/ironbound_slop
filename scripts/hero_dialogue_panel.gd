@@ -34,9 +34,18 @@ func _ready() -> void:
 	UI.shade(self,Rect2(4,4,SIZE.x-8,SIZE.y-8),MIST)
 	UI.banner(self,Rect2(11,10,SIZE.x-22,38))
 	UI.heading(self,"ДИАЛОГИ ОТРЯДА",Rect2(17,10,SIZE.x-58,38),19)
-	var close := UI.button(self,"×",Rect2(SIZE.x-47,13,31,31),app.toggle_hero_inbox,19)
+	var close := UI.button(self,"",Rect2(SIZE.x-47,13,31,31),app.toggle_hero_inbox)
 	close.name = "CloseHeroDialogue"
+	close.accessibility_name = "Закрыть диалоги"
 	close.tooltip_text = "Закрыть диалоги"
+	for direction in [-1,1]:
+		var mark := Line2D.new()
+		mark.position = close.size*.5
+		mark.points = PackedVector2Array([Vector2(-5,-5*direction),Vector2(5,5*direction)])
+		mark.width = 2.0
+		mark.antialiased = true
+		mark.default_color = UI.GOLD.lightened(.32)
+		close.add_child(mark)
 	picker = OptionButton.new()
 	picker.name = "DialogueHero"
 	picker.add_theme_font_size_override("font_size",15)
@@ -141,7 +150,7 @@ func refresh() -> void:
 		var before := earned
 		earned += Bond.POINTS[option]
 		for costume in range(1,Bond.COSTUMES.size()):
-			if before < Bond.COSTUMES[costume] and earned >= Bond.COSTUMES[costume]:
+			if Wardrobe.supports(hero) and before < Bond.COSTUMES[costume] and earned >= Bond.COSTUMES[costume]:
 				topic("Костюм открыт · "+Wardrobe.TITLES[hero][costume],animate)
 	if available and current == started:
 		topic(Bond.TOPICS[current],true)

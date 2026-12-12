@@ -1,6 +1,7 @@
 extends RefCounted
 
 const C = preload("res://scripts/catalog.gd")
+const EXTRA = preload("res://scripts/expansion_dialogue.gd")
 const ACTORS := [
 	{"pack":["Держите строй.","Они набегают. За мной."],"boss":["Щиты выше. Я первым.","Хорошо. Хоть кто-то с доспехами."],"heal":["Я снова на ногах.","Спасибо. Теперь мой черёд."],"hurt":["Броня выдержит.","Придётся лучше целиться."],"heavy":["Даже сталь это почувствовала.","Щит треснул. Строй держим."],"fallen":["Я прикрою. Не отступать!","Ещё один удар за тебя."],"victory":["Путь свободен.","Пересчитайте своих."],"march":["Тише. Впереди поворот.","Мы дойдём. Шаг за шагом."]},
 	{"pack":["Держитесь ближе. Я вижу всех.","Рыцарь, я прямо за тобой."],"boss":["Наконец-то повод для большой молитвы.","Если упадёте, я подниму."],"heal":["Вот и всё. Дыши ровно.","Свет ещё с нами."],"hurt":["Ай. В следующий раз предупреждай.","Меня тоже можно защищать."],"heavy":["Это было слишком близко.","Только без паники. Даже у меня."],"fallen":["Открой глаза. Я ещё здесь.","Держи строй, я помогу ему."],"victory":["Всем отдых. Это предписание.","Ночь ещё не кончилась. Но мы живы."],"march":["Так и знала, что ты оглянешься.","После боя можешь снять доспехи. Начнём со шлема."]},
@@ -18,6 +19,10 @@ const ACTORS := [
 
 # The first two fields identify the speakers. Every entry after that is a line and its answer.
 const EXCHANGES := [
+	[C.Expansion.WITCH,C.Expansion.GUIDE,["Мои руки не терпят нитей.","Тогда я свяжу только живых."]],
+	[C.Expansion.ARCHIVIST,C.Expansion.HARLEQUIN,["Ты заложил страницу картой?","Зато теперь книга умеет гадать."]],
+	[C.Expansion.EXECUTIONER,C.Expansion.QUEEN,["Мне встать перед стеной или за ней?","Рядом с ней. Так мы удержим оба края."]],
+	[C.Expansion.MOTH,C.PRIEST,["Ты слышишь, как спадает боль?","И слышу, когда кто-то снова дышит спокойно."]],
 	[C.NOON,C.SAMURAI,["Ты всегда такой холодный?","Только пока не достал клинок."]],
 	[C.KNIGHT,C.PRIEST,["Ты опять стоишь слишком близко.","Привыкай. Рядом с тобой мне нравится."],["Ты дрожишь?","Только когда ты так смотришь. Не от страха."]],
 	[C.SUCCUBUS,C.KNIGHT,["Снимешь шлем после боя?","Не для допроса."],["В доспехах у тебя убедительный голос.","Говори это врагу."]],
@@ -79,7 +84,12 @@ func react(event: String, living: Array, preferred := -1, chance := .30) -> void
 	if candidates.is_empty():
 		return
 	var hero: int = preferred if preferred in candidates else candidates[rng.randi_range(0,candidates.size()-1)]
-	var lines: Array = [LOOT[hero]] if event == "loot" else ([STRIKE[hero]] if event == "strike" else ACTORS[hero][event])
+	var lines: Array
+	if hero >= C.Expansion.FIRST:
+		var column: int = {"pack":0,"boss":1,"heal":2,"hurt":3,"heavy":3,"fallen":4,"victory":5,"march":6,"loot":5,"strike":0}.get(event,0)
+		lines = [EXTRA.BATTLE[hero-C.Expansion.FIRST][column]]
+	else:
+		lines = [LOOT[hero]] if event == "loot" else ([STRIKE[hero]] if event == "strike" else ACTORS[hero][event])
 	show_line(hero,lines[rng.randi_range(0,lines.size()-1)],true)
 
 func conversation(living: Array) -> bool:
