@@ -334,17 +334,18 @@ func pick(hero: int) -> void:
 	if game.select_hero(hero):
 		app.commit()
 
-func hero_picker(top := 7, tall := false, show_portrait := true) -> void:
+func hero_picker(top := 7, tall := false, show_portrait := true) -> Rect2:
 	var height := 49 if tall else 29
 	var heroes: Array = game.s.partySlots.filter(game.active)
-	var width := 600.0/maxi(1,heroes.size())
+	var band := Rect2(193,top,234,height) if heroes.size() == 1 else Rect2(13,top,594,height)
+	var width := (band.size.x+6)/maxi(1,heroes.size())
 	for index in range(heroes.size()):
 		var hero: int = heroes[index]
 		var title: String = TALENT_HERO_NAMES.get(hero,C.SHORT[hero]) if page == 1 else C.SHORT[hero]
 		if page == 1:
 			title += "  ·  %d оч." % game.points(hero)
 		var picture: Texture2D = app.hero_portrait(hero) if show_portrait else null
-		var button := UI.button(content,title,Rect2(13+index*width,top,width-6,height),func(): pick(hero),17 if tall else 16,null if tall else picture)
+		var button := UI.button(content,title,Rect2(band.position.x+index*width,top,width-6,height),func(): pick(hero),17 if tall else 16,null if tall else picture)
 		if tall:
 			button.add_theme_stylebox_override("pressed",UI.red_bar())
 			UI.picture(button,picture,Rect2(7,7,32,35),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
@@ -353,6 +354,7 @@ func hero_picker(top := 7, tall := false, show_portrait := true) -> void:
 		button.disabled = not game.available(hero)
 		button.set_pressed_no_signal(game.selected == hero)
 		button.tooltip_text = C.HEROES[hero] if not button.disabled else "Открой героя во вкладке «Герои» за очко выбора"
+	return band
 
 func item_hero(item: Dictionary, default_hero: int) -> int:
 	if item.slot < 2:
@@ -462,13 +464,13 @@ func draw_gear() -> void:
 	stat_button.z_index = 2
 	UI.picture(stat_button,app.icon("item1"),Rect2(12,8,25,24))
 	UI.heading(stat_button,"Характеристики ›",Rect2(43,0,167,40),17)
-	hero_picker(77,true)
+	var band := hero_picker(77,true)
 	var hero_trim := Control.new()
 	hero_trim.name = "EquipmentBandTrim"
 	hero_trim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero_trim.z_index = 2
-	UI.put(content,hero_trim,Rect2(13,77,594,49))
-	UI.trim(hero_trim,Rect2(0,0,594,49),24)
+	UI.put(content,hero_trim,band)
+	UI.trim(hero_trim,Rect2(Vector2.ZERO,band.size),24)
 	var portrait_area := Rect2(123,135,374,382)
 	var portrait_frame := UI.plate(content,portrait_area,UI.WINE,UI.GOLD)
 	portrait_frame.add_theme_stylebox_override("panel",UI.slate_box(UI.GOLD_EDGE))
@@ -479,9 +481,7 @@ func draw_gear() -> void:
 	crop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.put(content,crop,frame)
 	var portrait_width := frame.size.x
-	if hero >= C.Expansion.FIRST:
-		portrait_width = minf(portrait_width,frame.size.y*portrait.get_size().aspect())
-	elif hero == C.GUNNER:
+	if hero == C.GUNNER:
 		var muzzle_y := .92 if Wardrobe.selected_costume(game.s,hero) == 0 else .79
 		portrait_width = minf(portrait_width,frame.size.y*.91*portrait.get_size().aspect()/muzzle_y)
 	var cover_height := portrait_width/portrait.get_size().aspect()
@@ -1892,8 +1892,7 @@ func open_hero_info(hero: int) -> void:
 	frame.name = "HeroInfo"
 	var role_color: Color = C.HERO_COLORS[hero]
 	UI.plate(frame,Rect2(13,66,182,214),UI.INK,role_color)
-	var portrait_mode := TextureRect.STRETCH_KEEP_ASPECT_CENTERED if hero >= C.Expansion.FIRST else TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	var portrait := UI.picture(frame,app.hero_portrait(hero),Rect2(16,69,176,208),portrait_mode)
+	var portrait := UI.picture(frame,app.hero_portrait(hero),Rect2(16,69,176,208),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	portrait.name = "HeroInfoPortrait"
 	UI.trim(frame,Rect2(13,66,182,214),25)
 	UI.plate(frame,Rect2(13,289,182,198),UI.SOFT_INK,UI.BORDER)
