@@ -3,9 +3,9 @@ extends Control
 const C = preload("res://scripts/catalog.gd")
 const UI = preload("res://scripts/ui_style.gd")
 const HERO_GROUPS := [
-	["ТАНКИ",[C.KNIGHT,C.SUCCUBUS,C.KLIN,C.Expansion.EXECUTIONER,C.Expansion.QUEEN]],
-	["ПОДДЕРЖКА",[C.PRIEST,C.RUNEMAGE,C.LINA,C.Expansion.GUIDE,C.Expansion.MOTH]],
-	["ДАЛЬНИЙ БОЙ",[C.GUNNER,C.ARCHER,C.NOON,C.Expansion.WITCH,C.Expansion.ARCHIVIST]],
+	["ТАНКИ",[C.KNIGHT,C.SUCCUBUS,C.KLIN,C.Expansion.EXECUTIONER,C.Expansion.QUEEN,C.Expansion.MARTYR]],
+	["ПОДДЕРЖКА",[C.PRIEST,C.RUNEMAGE,C.LINA,C.Expansion.GUIDE,C.Expansion.MOTH,C.Expansion.MAID]],
+	["ДАЛЬНИЙ БОЙ",[C.GUNNER,C.ARCHER,C.NOON,C.Expansion.WITCH,C.Expansion.ARCHIVIST,C.Expansion.GOLD]],
 	["БЛИЖНИЙ БОЙ",[C.ASSASSIN,C.SWORDSMAN,C.SAMURAI,C.Expansion.HARLEQUIN]],
 ]
 const TalentButton = preload("res://scripts/talent_button.gd")
@@ -41,7 +41,7 @@ const Wardrobe = preload("res://scripts/wardrobe.gd")
 const LEGACY_JEWELS = preload("res://assets/legacy_jewels.png")
 const LEGACY_PENTAGON := [Vector2(64,2),Vector2(126,46),Vector2(101,121),Vector2(26,121),Vector2(2,46)]
 static var legacy_badges: Dictionary = {}
-const LEGACY_TIERS := ["I","II","III","IV"]
+const LEGACY_TIERS := ["I","II","III","IV","Галоп","Вихрь","Буря"]
 const POSITION_NAMES := ["I · Передняя линия","II · Вторая линия","III · Третья линия"]
 const HERO_BIOS = [
 	"Танк передней линии. Оглушает врагов рядом и становится неуязвимым, когда поднимает щиты.",
@@ -441,7 +441,7 @@ func tile(item: Variant, hero: int, index: int, area: Rect2, action: Callable, f
 	return button
 
 func framed_portrait(hero: int) -> Texture2D:
-	if hero < C.Expansion.FIRST:
+	if hero < C.Expansion.FIRST or hero >= 19:
 		return app.hero_portrait(hero)
 	var outfit := Wardrobe.selected_costume(game.s,hero)
 	if outfit > 0:
@@ -1981,13 +1981,25 @@ func open_wardrobe(hero: int) -> void:
 	wardrobe.size = Vector2(512,414)
 	frame.add_child(wardrobe)
 
-func confirm_legacy(key: String, tier: int) -> void:
+func confirm_legacy(key: String, tier: int, segment := 0) -> void:
 	close_legacy_popup()
 	var definition: Array = C.LEGACY[key]
 	var rank: int = game.legacy_rank(key,tier)
 	var limit := C.legacy_limit(key,tier)
 	var price: int = game.legacy_price(key,tier)
 	var next_price: int = game.legacy_next_price(key,tier)
+	var title: String = C.SPECIAL[key][0] if tier == 4 else LEGACY_TIERS[tier]
+	var recruitment := key == "slots" and tier == 0
+	var start_rank := 0 if segment == 0 else 1+segment*3
+	if recruitment:
+		title = "Набор %d" % (segment+1)
+		limit = mini(limit,start_rank+(4 if segment == 0 else 3))-start_rank
+		if rank < start_rank:
+			price = -1
+		rank = clampi(rank-start_rank,0,limit)
+		if rank == limit:
+			price = -1
+			next_price = -1
 	legacy_popup = UI.plate(self,Rect2(0,0,620,GEAR_HEIGHT),Color("#100913a9"),Color.TRANSPARENT)
 	legacy_popup.name = "LegacyPopup"
 	legacy_popup.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1996,7 +2008,7 @@ func confirm_legacy(key: String, tier: int) -> void:
 	UI.reveal(frame)
 	frame.add_theme_stylebox_override("panel",UI.ornate_box(UI.PANEL,UI.GOLD))
 	UI.banner(frame,Rect2(9,9,476,40))
-	UI.heading(frame,"%s · %s" % [definition[0],LEGACY_TIERS[tier]],Rect2(15,9,464,40),21)
+	UI.heading(frame,"%s · %s" % [definition[0],title],Rect2(15,9,464,40),21)
 	UI.plate(frame,Rect2(17,65,68,68),UI.INK,Color(definition[7]))
 	UI.picture(frame,legacy_icon(key),Rect2(23,71,56,56))
 	UI.strong(UI.label(frame,"Ранг %d / %d" % [rank,limit],Rect2(99,60,363,26),15,Color(definition[7])))
@@ -2006,12 +2018,12 @@ func confirm_legacy(key: String, tier: int) -> void:
 	UI.strong(UI.label(price_plate,price_caption,Rect2(13,0,234,55),16,UI.GOLD))
 	if next_price >= 0:
 		UI.picture(price_plate,app.icon("legacy_gold"),Rect2(244,14,27,27))
-	var amount: String = "Максимум" if next_price < 0 else app.grouped_gold(next_price)+" зол."
+	var amount: String = "Максимум" if next_price < 0 else ("Закрыто" if recruitment and price < 0 else app.grouped_gold(next_price)+" зол.")
 	var amount_label := UI.strong(UI.label(price_plate,amount,Rect2(275,0,170,55),20,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
 	amount_label.name = "LegacyPrice"
 	var note := ""
 	if next_price >= 0 and price < 0:
-		note = "Требуется ранг %d на предыдущей ступени." % C.legacy_required(key,tier)
+		note = "Заверши предыдущий набор." if recruitment else "Требуется ранг %d на предыдущей ступени." % C.legacy_required(key,tier)
 	elif price >= 0 and game.s.gold < price:
 		note = "Не хватает %s золота." % app.grouped_gold(price-game.s.gold)
 	UI.label(frame,note,Rect2(20,247,454,28),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER).name = "LegacyPriceNote"

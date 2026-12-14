@@ -10,16 +10,23 @@ const OFFLINE_CAP_SECONDS := 43200.0
 const OFFLINE_REPORT_SECONDS := 3600.0
 var path := DEFAULT_PATH
 
+func persistent_state(game) -> Dictionary:
+	if game is Progress and "expansion" in game and game.expansion.trio.shell>0:
+		var snapshot=game.s.duplicate()
+		snapshot[game.hp_key(game.expansion.trio.copy)]=0
+		return snapshot
+	return game.s
+
 func write_game(game) -> Error:
 	game.s.stamp = int(Time.get_unix_time_from_system()*1000)
-	return write_snapshot(game.s,path)
+	return write_snapshot(persistent_state(game),path)
 
 func export_game(game, destination: String) -> Error:
 	var absolute := ProjectSettings.globalize_path(destination).simplify_path().to_lower()
 	var live := ProjectSettings.globalize_path(path).simplify_path().to_lower()
 	if absolute in [live,live+".bak",live+".tmp"]:
 		return ERR_INVALID_PARAMETER
-	var snapshot: Dictionary = game.s.duplicate(true)
+	var snapshot: Dictionary = persistent_state(game).duplicate(true)
 	snapshot.stamp = int(Time.get_unix_time_from_system()*1000)
 	return write_snapshot(snapshot,destination)
 

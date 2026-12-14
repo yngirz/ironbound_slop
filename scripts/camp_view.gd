@@ -10,7 +10,7 @@ const IDLE_SEQUENCE := [0,0,1,1,2,2,1,0,0,0]
 const JOBS := ["Полирует клинок","Готовит перевязь","Чистит пушку","Правит кинжал",
 	"Сматывает плеть","Сверяет руны","Наматывает нить","Чинит энергощит",
 	"Оперяет стрелы","Смазывает меч","Греет ладони","Правит катану",
-	"Закрывает трещины","Проверяет узы","Читает печати","Чистит молот","Тасует карты","Чинит копьё","Плетёт кокон"]
+	"Закрывает трещины","Проверяет узы","Читает печати","Чистит молот","Тасует карты","Чинит копьё","Плетёт кокон", "Молится", "Заваривает чай", "Считает монеты"]
 const REST_TINT := Color("#ebc88e")
 
 var app: Control
@@ -42,7 +42,7 @@ func _ready() -> void:
 		names.append(UI.strong(UI.label(self,"",Rect2(0,269,148,19),15,REST_TINT,HORIZONTAL_ALIGNMENT_CENTER)))
 		jobs.append(UI.label(self,"",Rect2(0,288,148,18),13,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
 	var footer := UI.plate(self,Rect2(10,315,596,74),Color("#251927"),Color("#96684b"),1)
-	UI.strong(UI.label(footer,"+15% урона   ·   +20% золота за бой   ·   2 ч",Rect2(13,6,395,21),15,REST_TINT))
+	UI.strong(UI.label(footer,"+%d%% урона   ·   +20%% золота за бой   ·   2 ч" % app.game.camp_damage_percent(),Rect2(13,6,395,21),15,REST_TINT))
 	timer = UI.label(footer,"",Rect2(13,46,395,20),14,UI.TEXT)
 	progress = ProgressBar.new()
 	progress.show_percentage = false
@@ -150,6 +150,9 @@ func draw_camp() -> void:
 		art.draw_set_transform(Vector2(spots[slot],at.y),0.0,Vector2(-1.0 if mirror else 1.0,1.0))
 		var sheet: Texture2D = EXTRA_SPRITES if hero >= C.Expansion.FIRST else SPRITES
 		var row := hero-C.Expansion.FIRST if hero >= C.Expansion.FIRST else hero
+		if hero>=19:
+			sheet=preload("res://assets/trio_camp.png")
+			row=hero-19
 		art.draw_texture_rect_region(sheet,Rect2(-66,0,132,117),Rect2(Vector2(frame,row)*CELL,CELL),Color.WHITE)
 		art.draw_set_transform(Vector2.ZERO)
 		var tint: Color = C.HERO_COLORS[hero].lightened(.3)

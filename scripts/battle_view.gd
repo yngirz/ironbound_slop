@@ -70,7 +70,6 @@ var guardian_position := Vector2.ZERO
 var step_clock := Progress.filled(C.HERO_IDS.size(),0.0)
 var step_settle := Progress.filled(C.HERO_IDS.size(),0.0)
 var step_destination := Progress.filled(C.HERO_IDS.size(),-1.0)
-var step_origin := Progress.filled(C.HERO_IDS.size(),0.0)
 var step_age := Progress.filled(C.HERO_IDS.size(),0.0)
 var assassin_in_shadow := false
 var enemy_motion := Progress.filled(C.MAX_PACK_SIZE,false)
@@ -211,6 +210,8 @@ func _process(delta: float) -> void:
 		speech_layer.queue_redraw()
 
 func _exit_tree() -> void:
+	ExpansionVFX.veil=null
+	ExpansionVFX.halo=null
 	if is_instance_valid(speech_layer):
 		speech_layer.queue_free()
 
@@ -283,7 +284,7 @@ func update_positions(delta: float) -> void:
 		var distance: float = game.hero_move_speed(hero)*1.55*delta
 		if hero == C.PRIEST:
 			distance = minf(PRIEST_GLIDE_SPEED*game.movement_multiplier(),gap*12.0)*delta
-		if hero >= C.GUNNER or (hero == C.KNIGHT and not marching):
+		if hero != C.PRIEST:
 			painted_heroes[hero] = update_weapon_position(hero,previous,target,marching,delta)
 			continue
 		var moving := gap > .5
@@ -325,26 +326,25 @@ func update_weapon_position(hero: int, previous: float, target: float, marching:
 	else:
 		# Interpolate across one combat tick so sequential position samples form a continuous run.
 		if not is_equal_approx(step_destination[hero],target):
-			step_origin[hero] = previous
 			step_destination[hero] = target
 			step_age[hero] = 0.0
 		step_age[hero] += delta
-		position = lerpf(step_origin[hero],target,minf(1.0,step_age[hero]/game.STEP))
+		position = move_toward(previous,target,minf(game.hero_move_speed(hero)*1.5*delta,gap*(1.0-exp(-31.0*delta))))
 	var moved := absf(position-previous)
 	var was_running: bool = hero_motion[hero]
 	var following_sample: bool = game.s.enemy != null and was_running and step_age[hero] <= game.STEP+.025
 	var threshold := 1.4 if was_running else 3.2
-	var running: bool = game.s[game.hp_key(hero)] > 0 and (marching or gap >= threshold or following_sample)
+	var running: bool = game.s[game.hp_key(hero)] > 0 and (marching or gap >= threshold or following_sample or (was_running and gap>.65))
 	hero_motion[hero] = running
 	if running:
-		var phase_delta := delta if marching else minf(delta*1.65,moved*.020)
-		step_clock[hero] = (step_clock[hero] if was_running else 0.0)+phase_delta
+		var phase_delta: float = delta*game.movement_multiplier() if marching else minf(delta*1.45,moved*.011) if hero>=19 else minf(delta*1.65,moved*.020)
+		step_clock[hero] += phase_delta
 		step_settle[hero] = 0.0
 	elif was_running:
 		step_settle[hero] = WeaponAnimations.SETTLE_TIME
 	else:
 		step_settle[hero] = maxf(0,step_settle[hero]-delta)
-		step_clock[hero] += delta
+		if hero<19:step_clock[hero] += delta
 	return position
 
 func aura_center(hero: int) -> Vector2:
@@ -708,9 +708,9 @@ func _draw() -> void:
 	# All drawing uses the original 320×120 battlefield coordinates.
 	if z < 2:
 		tiled_world("bg0",travel*.27,-48,192,BACKDROP[z],zoom)
-		draw_ground(Rect2(0,0,768,96),travel*1.6)
 	else:
 		draw_biome(z)
+	draw_route(z)
 	var fight: Dictionary = game.effects
 	var lineup: Array = state.partySlots
 	for hero in range(hero_level_labels.size()):
@@ -720,6 +720,11 @@ func _draw() -> void:
 	draw_fading_enemies()
 	draw_pet()
 	draw_synergy_field()
+	var curse_time:float=game.expansion.trio.curse-state.time
+	if curse_time>0:
+		for ally in game.living_party():
+			if ally!=21:
+				ExpansionVFX.Gold.seal(self,ExpansionVFX,Vector2(aura_center(ally).x,100),visual_time,curse_time)
 	if not game.charmed.is_empty():
 		draw_charmed(game.charmed)
 	if not game.charmed_fade.is_empty():
@@ -731,15 +736,14 @@ func _draw() -> void:
 		var x := hero_x(hero)+hero_recoil(hero)
 		var knocked_out: bool = state[game.hp_key(hero)] <= 0
 		var tint := Color("#8b8295aa") if knocked_out else Color.WHITE
+		if game.expansion.trio.is_copy(hero):
+			knocked_out=false
+			tint=Color("#8cdfff")
+			ExpansionVFX.stamp(self,14,Vector2(x,77),49,49,.78,visual_time)
 		var moving: bool = (walking or hero_motion[hero]) and not knocked_out
 		var gait: float = gait_weight[hero] if not knocked_out else 0.0
 		var cycle: float = step_clock[hero]*TAU*1.7
-		var breathe := sin(visual_time*2.7+hero*.85)
-		var foot := Vector2(x,98)
-		var grounded_scale := Vector2(1.0,1.0+.009*breathe+.026*gait*cos(cycle))
-		var shear := (sin(cycle)*.017+.019)*gait
-		var local_pose := Transform2D(Vector2(grounded_scale.x,0),Vector2(shear,grounded_scale.y),Vector2.ZERO)
-		local_pose.origin = foot-local_pose.basis_xform(foot)+Vector2(0,-gait*absf(sin(cycle))*.75)
+		var local_pose := Transform2D(0.0,Vector2(0,-gait*absf(sin(cycle))*.75))
 		if knocked_out or hero >= C.Expansion.FIRST:
 			local_pose = Transform2D.IDENTITY
 		draw_set_transform_matrix(Transform2D(0.0,zoom,0.0,Vector2.ZERO)*local_pose)
@@ -809,8 +813,14 @@ func draw_synergy_field() -> void:
 
 func hero_statuses(hero: int, state: Dictionary) -> Array:
 	var result := []
-	var extra: Dictionary = game.expansion.hero_effects.get(hero,{})
 	var time: float = state.time
+	var trio=game.expansion.trio
+	if trio.curse>time and hero!=21:result.append(["exp21_0",trio.curse-time])
+	if trio.bond>time:result.append(["exp19_0",trio.bond-time])
+	if hero==21 and trio.coins:result.append(["exp21_3",2.0,trio.coins])
+	if hero==20 and trio.total():result.append(["exp20_2",2.0,trio.total()])
+	var extra: Dictionary = game.expansion.hero_effects.get(hero,{})
+
 	if extra.get("shield",0.0) > 0.0:
 		result.append(["exp%d_3" % int(extra.owner),extra.shield_until-time])
 	if extra.get("pollen",0) > 0:
@@ -854,6 +864,10 @@ func enemy_statuses(enemy: Dictionary) -> Array:
 		["samurai_bleed",enemy.get("bleed_time",0.0),enemy.get("bleed_stacks",0)],["noon_ball",enemy.get("burn_time",0.0)]]
 	var mark_state: Dictionary = game.expansion.enemy_effects.get(int(enemy.ordinal),{})
 	var time: float = game.s.time
+	if enemy.get("cross",0)>time:result.append(["exp19_1",enemy.cross-time])
+	if enemy.get("brand",0)>time:result.append(["exp19_0",enemy.brand-time])
+	if enemy.get("fragile",0)>time:result.append(["exp21_2",enemy.fragile-time])
+	if enemy.get("crack",0)>0:result.append(["exp21_19",2.0,enemy.crack])
 	if mark_state.get("marks",0) > 0:
 		result.append(["exp12_3",2.0,mark_state.marks])
 	for bit in range(3):
@@ -967,12 +981,57 @@ func draw_expansion_hero(hero: int, x: float, walking: bool, down: bool, tint: C
 		blend = smoothstep(.52,1.0,cycle-index)
 	else:
 		breath = sin(visual_time*3.4+hero)*.65
+	var sheet=ExpansionSprites
+	var row=hero-C.Expansion.FIRST
+	if hero>=19:
+		row=hero-19
+		sheet=preload("res://assets/trio_battle.png")
+		breath=0
+		if hero==19 and game.expansion.trio.stand>0:
+			frame=6
+			blend=0
+		elif not down and not action.is_empty():
+			var kind:int=action.kind
+			var contact:float=.20 if kind<0 else ExpansionRig.CONTACT_TIMES[kind-36]
+			var elapsed=action_age(hero,action)
+			var release=4
+			var path=[20,21,28,29,30,31,29,28,20]
+			if hero==20:path=[20,28,28,29,30,30,29,31,20]
+			if hero==21:path=[20,28,28,29,30,30,29,28,20]
+			if kind in [57,59]:path=[20,21,22,23,23,23,22,21,20]
+			if kind in [61,62]:path=[20,21,22,23,24,23,22,21,20]
+			if kind in [63,64]:path=[20,28,29,29,30,30,31,28,20]
+			var phase=release*minf(1,elapsed/contact)
+			if elapsed>contact:
+				phase=release+(8-release)*smoothstep(contact+.075,action.duration,elapsed)
+			var idx=clampi(floori(phase),0,7)
+			frame=path[idx]
+			next=path[idx+1]
+			blend=smoothstep(.15,.95,phase-idx)
+		elif not down and recoil==0:
+			if walking:
+				var step=fposmod(step_clock[hero]*13.5,8)
+				frame=12+floori(step)
+				next=12+(frame-11)%8
+				blend=smoothstep(.18,.95,step-floorf(step))
+			else:
+				frame=20
+				next=21
+				blend=.45+.45*sin(visual_time*2.7+hero)
+				if step_settle[hero]>0:
+					frame=12+floori(fposmod(step_clock[hero]*13.5,8))
+					next=20
+					blend=1-step_settle[hero]/WeaponAnimations.SETTLE_TIME
 	var cell := ExpansionRig.CELL
 	var dimensions := cell*ExpansionRig.scale_for(hero)+Vector2(0,breath)
 	var dest := Rect2(x-dimensions.x*.5+recoil,101-dimensions.y-lift,dimensions.x,dimensions.y)
-	draw_texture_rect_region(ExpansionSprites,dest,Rect2(Vector2(frame,hero-C.Expansion.FIRST)*cell,cell),Color(tint,tint.a*(1.0-blend*blend)))
+	draw_texture_rect_region(sheet,dest,Rect2(atlas_cell(hero,frame,row)*cell,cell),Color(tint,tint.a*(1.0-blend*blend)))
 	if blend > .001:
-		draw_texture_rect_region(ExpansionSprites,dest,Rect2(Vector2(next,hero-C.Expansion.FIRST)*cell,cell),Color(tint,tint.a*blend))
+		draw_texture_rect_region(sheet,dest,Rect2(atlas_cell(hero,next,row)*cell,cell),Color(tint,tint.a*blend))
+
+func atlas_cell(hero:int,frame:int,row:int) -> Vector2:
+	if hero<19:return Vector2(frame,row)
+	return Vector2(frame%16,row+3*int(frame>=16))
 
 func action_age(hero: int, action: Dictionary) -> float:
 	return duo_actions.get(hero,{}).get("elapsed",float(action.duration)-float(action.time))
@@ -1274,7 +1333,7 @@ func draw_charmed_fade(fade: Dictionary) -> void:
 
 func draw_hero_bar(hero: int, slot: int, lineup: Array) -> void:
 	var x := hero_x(hero)
-	var y := 28.0 if hero in [C.NOON,C.SAMURAI] else 34.0
+	var y := 18.0 if hero>=19 else (28.0 if hero in [C.NOON,C.SAMURAI] else 34.0)
 	for index in range(slot):
 		var other: int = lineup[index]
 		if other >= 0 and absf(hero_x(other)-x) <= 42:
@@ -1481,16 +1540,26 @@ func draw_biome(stage: int) -> void:
 	var horizon := floorf(scene.size.y*(.72 if stage < 6 else .64))
 	var top := Rect2(scene.position,Vector2(scene.size.x,horizon))
 	draw_texture_rect_region(tex,Rect2(0,0,320,86),top)
-	var strip := floori(stage/2.0)-1
-	draw_ground(Rect2(0,96+strip*68,1280,68),travel*1.11)
 
-func draw_ground(source: Rect2, offset: float) -> void:
-	# Each strip contains two mirrored tiles with feathered overlaps baked in.
-	var tex := texture("ground_strips")
-	var size_world := source.size*.5
-	var x := -fposmod(offset,size_world.x)
-	for repeat in range(2):
-		draw_texture_rect_region(tex,Rect2(x+repeat*size_world.x,86,size_world.x,size_world.y),source)
+const SCENERY = preload("res://assets/world_scenery.png")
+const PATHS = preload("res://assets/world_paths.png")
+
+func draw_route(stage: int) -> void:
+	# Two landmarks per zone. The 480-unit loop divides the travel wrap exactly.
+	var offset := fposmod(travel*.60,480.0)
+	for i in 4:
+		var variant := i%2
+		var x := 22.0+floorf(i*240.0-offset)
+		if x > 320 or x < -106:
+			continue
+		var id := stage*2+variant
+		var source := Rect2(id%4*192,int(id/4)*110,192,110)
+		var width := 104.0 if variant else 82.0
+		var height := width*110/192
+		draw_texture_rect_region(SCENERY,Rect2(x,88-height,width,height),source,Color(.73,.72,.81,.88))
+	var left := -floorf(fposmod(travel*(1.60 if stage<2 else 1.11),640.0))
+	for repeat in 2:
+		draw_texture_rect_region(PATHS,Rect2(left+repeat*640,86,640,34),Rect2(0,68*stage,1280,68),Color(.83,.82,.87))
 
 func draw_enemy(state: Dictionary) -> void:
 	for index in range(state.enemies.size()-1,-1,-1):

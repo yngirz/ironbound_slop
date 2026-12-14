@@ -4,7 +4,7 @@ const N = preload("res://scripts/expansion_catalog.gd")
 const Rig = preload("res://scripts/expansion_rig.gd")
 
 # Global provisional mechanics, kept together for playtest tuning.
-const SUPPORT := [39,40,41,45,54,55,56]
+const SUPPORT := [39,40,41,45,54,55,56, 57, 60, 61, 62, 63]
 const MARK_LIMIT := 5
 const LINK_SHARE := .30
 const GUIDE_HASTE := 1.18
@@ -12,6 +12,7 @@ const GUIDE_HEALING := 1.20
 const BONE_LIMIT := 100.0
 const POLLEN_LIMIT := 8
 
+var trio=preload("res://scripts/trio.gd").new()
 var jobs: Array[Dictionary] = []
 var hero_effects := {}
 var enemy_effects := {}
@@ -36,6 +37,7 @@ var throne_until := 0.0
 var pulse := 0.0
 
 func ready(g, hero: int, slot: int) -> bool:
+	if hero>=19:return trio.ready(g,hero,slot)
 	match hero:
 		N.WITCH:
 			return slot != 0 or g.s.enemies.size() >= 2 or g.s.enemy.b
@@ -86,6 +88,9 @@ func cast(g, hero: int, slot: int) -> bool:
 	var power := base*(1.0+.12*rank)
 	var time: float = g.s.time
 	g.new_action_fx(hero,hero*3+slot,g.enemy_x(target),.95)
+	if hero>=19:
+		queue(g,hero,slot,targets,Rig.CONTACT_TIMES[hero*3+slot-36],power)
+		return false
 	var ally: int = g.lowest_living_hero()
 	if ally < 0:
 		ally = hero
@@ -214,6 +219,7 @@ func land_auto_attack(g, hero: int, target: Dictionary, power: float) -> bool:
 		var ally: int = g.lowest_living_hero()
 		if ally >= 0:
 			add_pollen(ally,1)
+	if hero>=19:power=trio.basic(g,hero,target,power)
 	effect(g,hero,-1,g.enemy_x(target),.40)
 	var dead: bool = g.hit_target(target,power,"magic" in g.C.HERO_ROLE_TAGS[hero],false,hero,0.0)
 	if not dead and hero == N.WITCH:
@@ -257,6 +263,7 @@ func shield_hero(g, hero: int, source: int, amount: float, copy_to_link := true)
 
 func tick(g, delta: float) -> bool:
 	var time: float = g.s.time
+	if trio.tick(g):return true
 	if not alive(g,N.GUIDE):
 		link.clear()
 		guardian_until = 0.0
@@ -318,6 +325,7 @@ func heal_pollen(g, hero: int, fraction: float) -> void:
 func resolve(g, job: Dictionary) -> bool:
 	var hero: int = job.hero
 	var slot: int = job.slot
+	if hero>=19 and slot>=0:return trio.cast(g,hero,slot,job.power)
 	if slot == -1:
 		var target: Dictionary = job.targets[0]
 		return land_auto_attack(g,hero,target,job.power) if target in g.s.enemies and target.hp > 0 else false
@@ -441,6 +449,7 @@ func throne_burst(g) -> void:
 func incoming(g, hero: int, amount: float, maximum: float) -> float:
 	var time: float = g.s.time
 	var state: Dictionary = hero_effects.get(hero,{})
+	if hero!=21 and trio.curse>time:amount*=1.35
 	if state.get("cocoon",0.0) > time:
 		amount *= .67
 	if hero == N.EXECUTIONER:
@@ -462,6 +471,9 @@ func incoming(g, hero: int, amount: float, maximum: float) -> float:
 		var absorbed := minf(amount,state.shield)
 		amount -= absorbed
 		state.shield -= absorbed
+		if state.shield<=0:
+			state.broken=true
+			trio.collect(g,1)
 		g.fight_reports.add(g.C.HERO_IDS[hero],"shield_absorbed",absorbed)
 	return amount
 
@@ -519,6 +531,8 @@ func armor_factor(target: Dictionary, time: float) -> float:
 	return .74 if state.get("seal_until",0.0) > time and (int(state.get("seals",0)) & 1) != 0 else 1.0
 
 func vulnerability(target: Dictionary, time: float) -> float:
+	if target.get("cross",0)>time:return 1.35
+	if target.get("fragile",0)>time:return 1.3
 	return 1.18 if enemy_effects.get(int(target.ordinal),{}).get("exposed",0.0) > time else 1.0
 
 func rooted(target: Dictionary, time: float) -> bool:

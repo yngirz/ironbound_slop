@@ -48,3 +48,7 @@ func _process(delta: float) -> void:
 	for shape: Input.CursorShape in shapes:
 		var data: Dictionary = shapes[shape]
 		Input.set_custom_mouse_cursor(data.frames[frame],shape,data.hot)
+
+func _exit_tree() -> void:
+	for shape in [Input.CURSOR_ARROW,Input.CURSOR_POINTING_HAND,Input.CURSOR_DRAG,Input.CURSOR_CAN_DROP,Input.CURSOR_MOVE,Input.CURSOR_FORBIDDEN]:
+		Input.set_custom_mouse_cursor(null,shape)

@@ -172,7 +172,7 @@ const UPPER_TALENTS = [
 	[["Тяжёлая сталь","damage",.046],["Старинная закалка","armor",.048],["Вторая жизнь","health",.047],["Решимость","res",.018],["Молниеносный хват","speed",.033],["Алый приговор","damage",.054]],
 	[["Живой уголь","damage",.042],["Вспышка","speed",.028],["Чуткие уши","dodge",.014],["Огнестойкость","res",.018],["Вулкан","damage",.055],["Яростное сердце","health",.055]],
 	[["Тихий шаг","dodge",.014],["Прямая кромка","damage",.041],["Ритм ножен","speed",.029],["Стальной дух","res",.019],["Синий серп","damage",.052],["Чёрный взгляд","crit",.021]]
-] + [Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER]
+] + [Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER]
 const UPPER_STAT_INFO = {
 	"armor":["к броне","item3"],"health":["к максимальному здоровью","newtalent8"],"damage":["к урону атаки","newtalent6"],
 	"res":["к сопротивлению магии","item7"],"crit":["к шансу критического удара","newtalent5"],
@@ -290,13 +290,31 @@ const LEGACY_HIGH_EFFECTS = {
 	"travel":["+3% к скорости движения за ранг","+4% к скорости движения за ранг"]
 }
 
+const SPECIAL = {
+	"gold":["Дань","+20% золота за победу над боссом за ранг."],
+	"xp":["Урок боя","+15% опыта за победу над боссом за ранг."],
+	"luck":["Огранка","+8% к множителю редкости предметов за ранг."],
+	"bag":["Торг","+15% к цене продажи снаряжения за ранг."],
+	"slots":["Привал","+5% урона отряда за ранг, пока действует бонус отдыха."],
+	"travel":["Галоп","+1% к скорости отряда за ранг."]
+}
+
+static func legacy_parent(tier: int) -> int:
+	return 1 if tier == 4 else tier-1
+
 static func legacy_limit(key: String,tier: int) -> int:
+	if key == "travel" and tier in [4,5,6]:
+		return 10
+	if tier >= 4:
+		return 0 if tier > 4 and key != "travel" else 3
 	return HERO_IDS.size() if key == "slots" and tier == 0 else (int(LEGACY[key][3+tier]) if tier < 2 else 3)
 
 static func legacy_required(key: String,tier: int) -> int:
-	return 4 if key == "slots" and tier == 1 else legacy_limit(key,tier-1)
+	return 4 if key == "slots" and tier == 1 else legacy_limit(key,legacy_parent(tier))
 
 static func legacy_effect(key: String,tier: int) -> String:
+	if tier >= 4:
+		return SPECIAL[key][1] if tier == 4 else ("+2% к скорости отряда за ранг." if tier == 5 else "+3% к скорости отряда за ранг.")
 	return LEGACY[key][1+tier] if tier < 2 else LEGACY_HIGH_EFFECTS[key][tier-2]
 const COLORS = {"damage":Color("#ff8586"),"magic":Color("#83bfff"),"health":Color("#8ee7aa"),"armor":Color("#bec8d5"),"crit":Color("#ffb275"),"speed":Color("#79d9e8"),"res":Color("#d0a6ff"),"dodge":Color("#cf9cf8"),"gold":Color("#f8ce79")}
 

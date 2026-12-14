@@ -1058,16 +1058,16 @@ func test_ui() -> void:
 	var kael_wand: AtlasTexture = app.gear_icon(Game.C.RUNEMAGE,0)
 	expect(kael_wand.atlas == app.icon("class_equipment_icons") and kael_wand.region.position == Vector2(576,0)
 		and app.gear_icon(Game.C.ARCHER,0) == app.icon("archer_bow"),"Kael uses the wand cell and the archer retains her bow")
-	var ground: Image = app.battle.texture("ground_strips").get_image()
+	var ground: Image = app.battle.PATHS.get_image()
 	var ground_seams := true
-	for strip in range(5):
-		var width := 768 if strip == 0 else 1280
-		var height := 96 if strip == 0 else 68
-		var top := 0 if strip == 0 else 96+(strip-1)*68
+	for strip in range(10):
+		var width := 1280
+		var height := 68
+		var top := strip*68
 		for y in range(top,top+height):
 			ground_seams = ground_seams and ground.get_pixel(0,y).is_equal_approx(ground.get_pixel(width-1,y))
 			ground_seams = ground_seams and ground.get_pixel(width/2,y).is_equal_approx(ground.get_pixel(width/2-1,y))
-	expect(ground_seams,"all five terrain strips match at both scrolling seams")
+	expect(ground_seams,"all ten terrain strips match at both scrolling seams")
 	var skill_tooltip: Control = app.find_child("Skill0",true,false)._make_custom_tooltip("")
 	expect(skill_tooltip is MarginContainer,"skill tooltip relies on one frame drawn by the popup")
 	skill_tooltip.free()

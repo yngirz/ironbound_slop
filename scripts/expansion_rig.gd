@@ -7,13 +7,14 @@ const STRIDE := [1,2,3,0]
 const HIT := 4
 const DOWN := 5
 const RELEASE := 9
-const CONTACT_TIMES := [.34,.55,.76,.32,.32,.52,.40,.48,.50,.34,.47,.64,.27,.27,.24,.40,.40,.35,.32,.32,.67]
-const SHOT_HEROES := [N.WITCH,N.GUIDE,N.ARCHIVIST,N.MOTH]
-const SHOT_SPEED := [440.0,410.0,460.0,0.0,610.0,0.0,380.0]
+const CONTACT_TIMES := [.34,.55,.76,.32,.32,.52,.40,.48,.50,.34,.47,.64,.27,.27,.24,.40,.40,.35,.32,.32,.67, 0.42, 0.48, 0.5, 0.42, 0.48, 0.5, 0.42, 0.48, 0.5]
+const SHOT_HEROES := [N.WITCH,N.GUIDE,N.ARCHIVIST,N.MOTH, 20, 21]
+const SHOT_SPEED := [440.0,410.0,460.0,0.0,610.0,0.0,380.0, 0, 510, 470]
 # Atlas points on the release cel. Positions correspond to the hand, staff, book or card.
-const MUZZLES := [Vector2(149,48),Vector2(161,40),Vector2(145,43),Vector2.ZERO,Vector2(139,50),Vector2.ZERO,Vector2(133,42)]
+const MUZZLES := [Vector2(149,48),Vector2(161,40),Vector2(145,43),Vector2.ZERO,Vector2(139,50),Vector2.ZERO,Vector2(133,42), Vector2.ZERO,Vector2(155,35),Vector2(110,11)]
 
 static func scale_for(hero: int) -> float:
+	if hero>=19:return [63.0,60.0,61.0][hero-19]/[109.0,105.0,104.0][hero-19]
 	return (74.0 if hero in [N.EXECUTIONER,N.QUEEN,N.MOTH] else 68.0)/CELL.y
 
 static func muzzle(hero: int, x: float) -> Vector2:

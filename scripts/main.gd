@@ -177,6 +177,8 @@ func _ready() -> void:
 			show_dialogue = config.get_value("window","hero_dialogue",true) == true
 			dialogue_scale = clampi(int(config.get_value("window","dialogue_scale",100)),DIALOGUE_SCALE_MIN,DIALOGUE_SCALE_MAX)
 			show_tab_alerts = config.get_value("window","tab_alerts",true) == true
+			auto_progress.prefer_new = config.get_value("bot","prefer_new",true) == true
+			auto_progress.auto_camp = config.get_value("bot","auto_camp",true) == true
 			auto_progress.party_locked = config.get_value("bot","party_locked",false) == true
 		if supports_autostart():
 			autostart = WindowsStartup.restore(autostart_executable())
@@ -217,6 +219,12 @@ func show_offline_summary(report: Dictionary) -> void:
 
 func hero_portrait(hero: int, costume := -1) -> Texture2D:
 	var base := icon(C.PORTRAITS[hero])
+	if hero==C.Expansion.MARTYR:
+		var closeup=AtlasTexture.new()
+		closeup.atlas=base
+		closeup.region=Rect2(75,0,936,1248)
+		closeup.filter_clip=true
+		return closeup
 	var selected_costume := Pages.Wardrobe.selected_costume(game.s,hero) if costume < 0 else costume
 	return Pages.Wardrobe.portrait(hero,clampi(selected_costume,0,2),base)
 
@@ -594,7 +602,7 @@ func paint_hero_inbox() -> void:
 		return
 	inbox_button.visible = not inbox_open and not compact and not game.s.starterPending
 	var unread := 0
-	for hero in range(C.HERO_IDS.size()):
+	for hero in game.weapon_loot_party():
 		if Bond.pending(game,hero):
 			unread += 1
 	inbox_badge.visible = unread > 0
@@ -797,7 +805,7 @@ func paint_stage_progress(data: Dictionary) -> void:
 	var buff_seconds := ceili(data.campBuff)
 	camp_badge_text.text = "Отдых · %d мин" % ceili(buff_seconds/60.0)
 	if camp_badge.visible:
-		camp_badge.tooltip_text = "+15%% урона отряда\n+20%% золота за бой\nОсталось %02d:%02d:%02d боевого времени" % [buff_seconds/3600,(buff_seconds/60)%60,buff_seconds%60]
+		camp_badge.tooltip_text = "+%d%% урона отряда\n+20%% золота за бой\nОсталось %02d:%02d:%02d боевого времени" % [game.camp_damage_percent(),buff_seconds/3600,(buff_seconds/60)%60,buff_seconds%60]
 	if not active_synergies.is_empty():
 		synergy_body.text = game.synergy_tooltip()
 	stage_effect.art = ABYSS_ART if data.abyss else STAGE_ART
@@ -1021,6 +1029,8 @@ func save_window_preferences() -> void:
 		config.set_value("window","hero_dialogue",show_dialogue)
 		config.set_value("window","dialogue_scale",dialogue_scale)
 		config.set_value("window","tab_alerts",show_tab_alerts)
+		config.set_value("bot","prefer_new",auto_progress.prefer_new)
+		config.set_value("bot","auto_camp",auto_progress.auto_camp)
 		config.set_value("bot","party_locked",auto_progress.party_locked)
 		config.save(WINDOW_PREFS)
 
@@ -1110,8 +1120,8 @@ func open_auto_progress() -> void:
 	auto_popup.color = Color("#0e0912de")
 	auto_popup.z_index = 181
 	UI.put(self,auto_popup,popup_area())
-	var width := 538
-	var height := 375
+	var width := 596
+	var height := mini(660,int(auto_popup.size.y)-12)
 	var card := UI.plate(auto_popup,Rect2((auto_popup.size-Vector2(width,height))*.5,Vector2(width,height)),UI.PANEL,UI.GOLD,3)
 	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.42),UI.GOLD))
@@ -1129,40 +1139,69 @@ func open_auto_progress() -> void:
 	modes.item_selected.connect(func(index: int):
 		auto_progress.set_mode(index)
 		refresh_auto_log())
-	UI.put(card,modes,Rect2(119,109,300,35))
+	UI.put(card,modes,Rect2(307,80,265,36))
 	var party_lock := CheckBox.new()
 	pages.style_setting_check(party_lock)
 	party_lock.name = "AutoProgressPartyLock"
-	party_lock.text = "Закрепить текущий отряд"
+	party_lock.text = "Закрепить состав"
 	party_lock.button_pressed = auto_progress.party_locked
 	party_lock.tooltip_text = "Бот не меняет состав и расстановку героев."
 	party_lock.toggled.connect(func(value: bool):
 		auto_progress.set_party_locked(value)
 		save_window_preferences()
 		refresh_auto_log())
-	UI.put(card,party_lock,Rect2(119,145,300,30))
-	var cancel := UI.button(card,"Назад" if auto_progress.enabled else "Отмена",Rect2(27,310,228,44),close_auto_progress,17)
+	UI.put(card,party_lock,Rect2(22,125,240,32))
+	var prefer := CheckBox.new()
+	pages.style_setting_check(prefer)
+	prefer.text = "Приоритет новой тройки"
+	prefer.tooltip_text = "Азраэль, Этта и Аврелия первыми получают места в отряде и приоритет при найме."
+	prefer.button_pressed = auto_progress.prefer_new
+	prefer.disabled = auto_progress.party_locked
+	party_lock.toggled.connect(func(value): prefer.disabled = value)
+	prefer.toggled.connect(func(value):
+		auto_progress.prefer_new = value
+		auto_progress.trial.clear()
+		auto_progress.last_party_change = -AutoProgress.PARTY_CHANGE_COOLDOWN
+		save_window_preferences())
+	UI.put(card,prefer,Rect2(307,125,268,32))
+	var camp := CheckBox.new()
+	pages.style_setting_check(camp)
+	camp.text = "Автоотдых"
+	camp.tooltip_text = "Отправляться в лагерь, когда заканчивается бонус отдыха."
+	camp.button_pressed = auto_progress.auto_camp
+	camp.toggled.connect(func(value):
+		auto_progress.auto_camp = value
+		if auto_progress.enabled:
+			auto_progress.note("camp_mode","Автоотдых включён" if value else "Автоотдых выключен","Настройка действует со следующего привала.")
+			refresh_auto_log()
+		save_window_preferences())
+	UI.put(card,camp,Rect2(22,160,220,32))
+	UI.banner(card,Rect2(23,202,550,32))
+	UI.heading(card,"ЖУРНАЛ  ·  40 ПОСЛЕДНИХ ДЕЙСТВИЙ" if auto_progress.enabled else "ДЕЙСТВИЯ БОТА",Rect2(23,202,550,32),15)
+	var cancel := UI.button(card,"Назад" if auto_progress.enabled else "Отмена",Rect2(24,height-62,266,40),close_auto_progress,17)
 	cancel.name = "CancelAutoProgress"
 	cancel.grab_focus()
 	if auto_progress.enabled:
-		auto_status = UI.heading(card,"",Rect2(24,74,width-48,30),18)
-		var log_box := UI.plate(card,Rect2(25,181,width-50,78),UI.INK,UI.BORDER)
+		auto_status = UI.heading(card,"",Rect2(17,79,283,36),15)
+		var log_box := UI.plate(card,Rect2(24,236,width-48,height-310),UI.INK,UI.BORDER)
 		auto_log = RichTextLabel.new()
+		auto_log.bbcode_enabled = true
+		auto_log.add_theme_constant_override("line_separation",3)
 		auto_log.add_theme_font_size_override("normal_font_size",15)
-		UI.put(log_box,auto_log,Rect2(13,8,width-78,62))
+		UI.put(log_box,auto_log,Rect2(13,8,width-74,height-326))
 		refresh_auto_log()
-		UI.button(card,"Папка журнала",Rect2(146,267,246,32),func(): OS.shell_open(ProjectSettings.globalize_path("user://")),15)
-		UI.button(card,"Остановить",Rect2(283,310,228,44),func():
+		UI.button(card,"Папка журнала",Rect2(310,161,256,32),func(): OS.shell_open(ProjectSettings.globalize_path("user://")),15)
+		UI.button(card,"Остановить",Rect2(306,height-62,266,40),func():
 			stop_auto_progress()
 			close_auto_progress(),17).name = "StopAutoProgress"
 	else:
-		UI.heading(card,"Передать отряд автопилоту?",Rect2(24,73,width-48,33),22)
-		var summary := UI.plate(card,Rect2(25,181,width-50,113),UI.INK,UI.BORDER)
+		UI.heading(card,"Передать отряд автопилоту?",Rect2(17,79,283,36),16)
+		var summary := UI.plate(card,Rect2(24,236,width-48,height-310),UI.INK,UI.BORDER)
 		var description := UI.label(summary,
 			"Меняет состав, таланты и экипировку. Тратит золото, продаёт и разбирает лишние вещи.\n\nРаботает в запущенной игре. Кнопка робота открывает управление.",
-			Rect2(15,7,width-80,99),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+			Rect2(15,7,width-80,height-324),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		UI.button(card,"Включить",Rect2(283,310,228,44),func():
+		UI.button(card,"Включить",Rect2(306,height-62,266,40),func():
 			auto_progress.start(game,"" if testing else AutoProgress.LOG_PATH)
 			refresh_auto_button()
 			close_auto_progress(),17).name = "StartAutoProgress"
@@ -1188,7 +1227,12 @@ func refresh_auto_log() -> void:
 	lines.reverse()
 	if auto_progress.log_error != OK:
 		lines.insert(0,"Запись журнала временно недоступна.")
-	auto_log.text = "\n\n".join(lines)
+	for i in lines.size():
+		var pair := lines[i].split("\n",true,1)
+		lines[i] = UI.colored(UI.safe(pair[0]),UI.GOLD)+("\n"+UI.safe(pair[1]) if pair.size()>1 else "")
+	var output := "\n\n".join(lines)
+	if auto_log.text != output:
+		auto_log.text = output
 
 func stop_auto_progress(reason := "Управление передано игроку.") -> void:
 	auto_progress.stop(reason)

@@ -85,16 +85,17 @@ func refresh() -> void:
 	if not is_visible_in_tree() or not is_instance_valid(picker):
 		return
 	var game = app.game
-	if not game.available(hero):
-		hero = game.selected
-	if not game.available(hero):
-		return
 	var members: Array[int] = []
 	var inbox: Array[bool] = []
-	for member in range(C.HERO_IDS.size()):
-		if game.available(member):
-			members.append(member)
-			inbox.append(Bond.pending(game,member))
+	for member in game.weapon_loot_party():
+		members.append(member)
+		inbox.append(Bond.pending(game,member))
+	if members.is_empty():
+		app.close_hero_inbox(true)
+		return
+	if hero not in members:
+		hero = game.selected if game.selected in members else members[0]
+		new_reply_chapter = -1
 	var route: int = game.s.bondRoutes[hero]
 	var followups: int = game.s.bondFollowups[hero]
 	var started := Bond.chapter(route)

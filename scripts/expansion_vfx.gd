@@ -72,6 +72,9 @@ static func draw_effect(canvas: CanvasItem, event: Dictionary) -> void:
 	if follow >= 0:
 		at = canvas.aura_center(follow)+Vector2(0,23)
 	var opacity := smoothstep(0,.15,t)*(1-smoothstep(.55,1.0,t))
+	if hero>=19:
+		spectacle(canvas,event,at,t,opacity,tint)
+		return
 	var radius := (9.0+25.0*t)*(1.25 if slot == 2 else 1.0)
 	if event.phase == "charge":
 		mist(canvas,at,t,tint,opacity*.62,18.0)
@@ -197,6 +200,9 @@ static func draw_shot(canvas: CanvasItem, event: Dictionary, target: Vector2, t:
 	if event.hero == N.GUIDE:
 		soul(canvas,at,t,.76,1)
 		return
+	if event.hero>=19:
+		stamp(canvas,16 if event.hero==20 else 28,at,17,17,1,line.angle()+.8)
+		return
 	burst(canvas,event.hero,at,18,.48,.94)
 	if event.hero == N.HARLEQUIN:
 		var side := line.orthogonal()
@@ -229,6 +235,8 @@ static func sustain(canvas: CanvasItem, g, clock: float) -> void:
 	for hero: int in g.living_party():
 		var effects: Dictionary = state.hero_effects.get(hero,{})
 		var point: Vector2 = canvas.aura_center(hero)
+		if state.trio.curse>time and hero!=21:Gold.chains(canvas,canvas.ExpansionVFX,point,clock,state.trio.curse-time)
+		if hero>=19:trio_aura(canvas,g,hero,point,clock)
 		if effects.get("cocoon",0.0) > time:
 			glow(canvas,point,Vector2(49,62),Color("#ff9cd8"),breathe*.50)
 			burst(canvas,N.MOTH,point,56,.52,breathe*.60)
@@ -261,3 +269,133 @@ static func ghost(canvas: CanvasItem, x: float, opacity: float, frame: int) -> v
 	var dimensions := Rig.CELL*Rig.scale_for(N.HARLEQUIN)
 	canvas.draw_texture_rect_region(SPRITES,Rect2(x-dimensions.x*.5,101-dimensions.y,dimensions.x,dimensions.y),
 		Rect2(Vector2(frame,N.HARLEQUIN-N.FIRST)*Rig.CELL,Rig.CELL),Color("#e79dff",opacity))
+
+const Gold=preload("res://scripts/gold_fx.gd")
+const ART=preload("res://assets/trio_fx.png")
+
+static func stamp(c,id:int,p:Vector2,w:float,h:float,alpha:float,angle:=0.0):
+	var tr=Transform2D(angle,p)
+	var corners=PackedVector2Array()
+	for q in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		corners.append(tr*(q*Vector2(w,h)*.5))
+	var uv=PackedVector2Array()
+	for q in [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN]:
+		uv.append((Vector2(id%6,id/6)+q)/6.)
+	c.draw_colored_polygon(corners,Color(1,1,1,alpha),uv,ART)
+
+static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
+	var s:int=e.slot
+	var h:int=e.hero
+	var center=p-Vector2(0,25)
+	var r=sin(t*PI)
+	if e.phase=="blessing":
+		glow(c,center,Vector2(34,39),col,a*.55)
+		stamp(c,6 if h==19 else 18,center+Vector2(0,12-7*t),19,19,a)
+		return
+	if e.phase=="blade":
+		var elapsed=e.age-e.wait
+		if elapsed>=0:
+			for m in c.game.s.enemies:
+				if m.ordinal==e.ordinal:
+					e.x=c.enemy_x(m)
+					break
+			Gold.blade(c,c.ExpansionVFX,Vector2(e.x+(e.lane-1)*6,94),elapsed)
+		return
+	if e.phase=="shatter":
+		Gold.statue(c,c.ExpansionVFX,e.x,e.boss,e.model,0,t)
+		return
+	if e.phase=="chains":
+		var source=c.aura_center(21)
+		var pulse=center.lerp(source,t)-Vector2(0,19*r)
+		plume(c,pulse,(center-source)*.3+Vector2(0,8),5,Color(Gold.HONEY,a))
+		glow(c,pulse,Vector2(15,13),Color.GOLD,a)
+		return
+	if e.phase=="charge":
+		mist(c,p,t,col,a*.7,22)
+		floor_ring(c,p,24-13*t,col,a,t*4)
+		return
+	if e.phase=="collect":
+		var q=center+Vector2(-28*(1-t),sin(t*PI)*-16)
+		stamp(c,15,q,13,13,a)
+		glow(c,q,Vector2(13,10),[Color.RED,Color.SKY_BLUE,Color.PURPLE,Color.GOLD][s],a)
+		return
+	if s<0 or s>=4:
+		glow(c,center,Vector2(31,30)*r,col,a)
+		wisps(c,center,t,14,col,a,6)
+		return
+	if e.phase=="rebuild":
+		stamp(c,15,center,41,41,a)
+		return
+	var code=h*3+s
+	var big=e.phase=="impact"
+	glow(c,center,Vector2(68,79)*r,col,a*.72)
+	mist(c,p,t,col,a*.65,27)
+	wisps(c,center,t,32,col,a,11)
+	match code:
+		57:
+			stamp(c,0,p,48,17,a,t*.13)
+		58:
+			var cross=p-Vector2(0,43*smoothstep(0,.1,t))
+			stamp(c,0,cross,80,96,a)
+			stamp(c,1,center,65,43,a)
+		59,65:
+			if big:
+				var tip=p-Vector2(0,80*(1-smoothstep(0,.32,t)))
+				plume(c,tip,Vector2(14,-76),10,Color(col,a))
+				stamp(c,4,tip-Vector2(0,30),58,58,a,PI)
+				floor_ring(c,p,39*t,col,a,t*3)
+			else:stamp(c,2 if h==19 else 26,center,69,76,a)
+		60:
+			stamp(c,12,center,56,66,a)
+			for i in 9:
+				var u=t*12+i*2.4
+				glow(c,p+Vector2(cos(u)*23*(1-t),-fposmod(t*54+i*6,54)),Vector2(7,6),col,a)
+		61:
+			stamp(c,13,center+Vector2(-19*(1-t),-26*r),29,29,a)
+		62:
+			for i in 3:
+				stamp(c,14,center+Vector2.from_angle(i*TAU/3+t*4)*r*19,39,39,a,t*5)
+		63:
+			Gold.sparks(c,c.ExpansionVFX,center,t,14)
+		64:
+			for i in 12:
+				stamp(c,28,center+Vector2.from_angle(i*2.4)*43*t,12,16,a,t*7+i)
+		66:
+			stamp(c,26,p-Vector2(0,20+76*(1-smoothstep(0,.46,t))),86,64,a)
+			glow(c,p,Vector2(115,38)*r,Color.GOLD,a)
+			floor_ring(c,p,56*t,col,a,3*t)
+
+static func trio_aura(c,g,h,p:Vector2,clock:float):
+	var b=g.expansion.trio
+	var now=g.s.time
+	if h==19:
+		var col=Color("#ff1639")
+		glow(c,p,Vector2(54,73),col,b.cup*.64)
+		c.draw_rect(Rect2(p.x-14,99,28,2),Color("#351026"))
+		c.draw_rect(Rect2(p.x-14,99,28*b.cup,2),col)
+		if b.bond>now:
+			for ally in g.living_party():
+				if ally==h:continue
+				var q=c.aura_center(ally)
+				for i in 15:
+					var f=fposmod(clock*.95+i/15.,1)
+					var loc=q.lerp(p,f)+Vector2(0,9*sin(f*PI))
+					glow(c,loc,Vector2(8,6) if i%5==0 else Vector2(4,3),col,.84)
+	if h==21:
+		if b.statue>now:
+			Gold.statue(c,c.ExpansionVFX,b.statue_x,b.boss,b.model,b.statue-now)
+		for i in b.coins:
+			var ang=clock*1.6+i*TAU/12
+			var coin=p+Vector2(cos(ang)*21,sin(ang)*10-19)
+			glow(c,coin,Vector2(12,10),Color.GOLD,.62)
+			stamp(c,35,coin,6,6,1)
+	if h==20:
+		if b.vacuum>now:stamp(c,12,p+Vector2(25,2+sin(clock*9)*2),40,40,.74)
+		for i in b.total():
+			var n=i
+			var k=0
+			while k<3 and n>=b.scrap[k]:
+				n-=b.scrap[k]
+				k+=1
+			var col=[Color.RED,Color.SKY_BLUE,Color.MEDIUM_PURPLE,Color.GOLD][k]
+			glow(c,p+Vector2(i*3-17,24+sin(clock*4+i)),Vector2(6,7),col,1)

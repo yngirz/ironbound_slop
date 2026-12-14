@@ -16,6 +16,8 @@ var mode := 0
 var selected_peer := ""
 var selected_group := ""
 var tabs: Array[Button] = []
+var records: RichTextLabel
+var connection: Label
 var feedback: Label
 var avatar: TextureRect
 var details: RichTextLabel
@@ -61,7 +63,8 @@ func _ready() -> void:
 		var button := UI.button(frame,"",Rect2(6,8+index*71,62,68),func(): open(destination))
 		button.name = "SocialRail%d" % index
 		button.tooltip_text = RAIL_TITLES[index]
-		UI.picture(button,RAIL_ICONS[index],Rect2(10,13,42,42))
+		UI.picture(button,RAIL_ICONS[index],Rect2(13,6,36,36))
+		UI.label(button,["Профиль","Друзья","Чаты"][index],Rect2(0,43,62,20),12,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)
 		button.toggle_mode = true
 		tabs.append(button)
 		rail_badges.append(make_badge(button,Rect2(40,4,20,20)))
@@ -87,6 +90,7 @@ func open(index: int) -> void:
 		add_subtabs("Список друзей",FRIENDS,"Обмен",TRADE)
 	elif mode in [DIRECT,GROUPS]:
 		add_subtabs("Личные",DIRECT,"Группы",GROUPS)
+	UI.reveal(screen)
 	panel = Control.new()
 	UI.put(screen,panel,Rect2(0,0 if mode == PROFILE else 44,620,494 if mode == PROFILE else 450))
 	feedback = UI.label(panel,"",Rect2(16,455 if mode == PROFILE else 410,588,34),13,UI.GOLD)
@@ -131,12 +135,16 @@ func edit(field_name: String, hint: String, area: Rect2, maximum: int) -> LineEd
 	field.name = field_name
 	field.placeholder_text = hint
 	field.max_length = maximum
+	field.add_theme_stylebox_override("normal",UI.box(UI.INK,UI.BORDER,1))
+	field.add_theme_stylebox_override("focus",UI.box(UI.INK,UI.GOLD,1))
+	field.add_theme_color_override("font_color",UI.TEXT)
+	field.add_theme_color_override("font_placeholder_color",UI.DIM)
 	field.add_theme_font_size_override("font_size",14)
 	UI.put(panel,field,area)
 	return field
 
 func text_box(box_name: String, area: Rect2) -> RichTextLabel:
-	UI.plate(panel,area,UI.SOFT_INK,UI.BORDER)
+	UI.plate(panel,area,UI.SOFT_INK,UI.BORDER).add_theme_stylebox_override("panel",UI.stone_box(UI.INK,UI.BORDER))
 	var label := RichTextLabel.new()
 	label.name = box_name
 	label.add_theme_font_override("normal_font",UI.bold)
@@ -191,6 +199,11 @@ func acknowledge_visible() -> bool:
 func list_box(box_name: String, area: Rect2, multi := false) -> ItemList:
 	var list := ItemList.new()
 	list.name = box_name
+	list.fixed_icon_size = Vector2i(30,30)
+	list.add_theme_constant_override("v_separation",8)
+	list.add_theme_stylebox_override("selected",UI.box(UI.WINE,UI.GOLD,1))
+	list.add_theme_stylebox_override("selected_focus",UI.box(UI.WINE,UI.GOLD,1))
+	list.add_theme_stylebox_override("hovered",UI.box(UI.PANEL,UI.BORDER,1))
 	list.select_mode = ItemList.SELECT_MULTI if multi else ItemList.SELECT_SINGLE
 	list.add_theme_font_size_override("font_size",14)
 	list.add_theme_stylebox_override("panel",UI.stone_box(UI.SOFT_INK,UI.BORDER))
@@ -199,6 +212,10 @@ func list_box(box_name: String, area: Rect2, multi := false) -> ItemList:
 
 func choices(area: Rect2) -> OptionButton:
 	var control := OptionButton.new()
+	control.fit_to_longest_item = false
+	control.add_theme_stylebox_override("normal",UI.stone_box(UI.PANEL,UI.BORDER))
+	control.add_theme_stylebox_override("hover",UI.stone_box(UI.WINE,UI.GOLD))
+	control.add_theme_color_override("font_color",UI.TEXT)
 	control.add_theme_font_size_override("font_size",14)
 	control.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UI.put(panel,control,area)
@@ -206,23 +223,33 @@ func choices(area: Rect2) -> OptionButton:
 
 func profile_screen() -> void:
 	var profile: Dictionary = social.data.profile
-	avatar = UI.picture(panel,avatar_crop(profile.avatar),Rect2(14,8,119,119),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
-	nickname = edit("ProfileNick","Ник",Rect2(146,9,231,32),24)
+	UI.plate(panel,Rect2(11,2,598,144),UI.PANEL,UI.BORDER).add_theme_stylebox_override("panel",UI.ornate_box(UI.WINE.darkened(.44)))
+	UI.plate(panel,Rect2(21,12,124,124),UI.INK,UI.GOLD)
+	avatar = UI.picture(panel,avatar_crop(profile.avatar),Rect2(24,15,118,118),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	UI.label(panel,"ИМЯ ИГРОКА",Rect2(160,8,212,21),13,UI.GOLD)
+	UI.label(panel,"ПОРТРЕТ",Rect2(388,8,205,21),13,UI.GOLD)
+	nickname = edit("ProfileNick","Ник",Rect2(158,31,216,30),24)
 	nickname.text = profile.nick
-	motto = edit("ProfileStatus","Статус",Rect2(146,51,457,34),72)
+	motto = edit("ProfileStatus","Статус для друзей",Rect2(158,67,438,30),72)
 	motto.text = profile.status
-	avatar_picker = choices(Rect2(386,9,217,32))
+	avatar_picker = choices(Rect2(386,31,210,30))
 	for hero in range(C.HERO_IDS.size()):
 		avatar_picker.add_item(C.SHORT[hero])
 	avatar_picker.select(profile.avatar)
 	avatar_picker.item_selected.connect(func(index): avatar.texture = avatar_crop(index))
-	UI.button(panel,"Сохранить профиль",Rect2(146,94,457,33),func(): social.update_profile(nickname.text,motto.text,avatar_picker.selected),15)
-	details = text_box("ProfileStats",Rect2(13,139,590,204))
-	details.bbcode_enabled = true
-	details.add_theme_font_size_override("normal_font_size",15)
-	details.add_theme_font_size_override("bold_font_size",15)
-	details.add_theme_constant_override("line_separation",2)
-	UI.label(panel,"СЕТЬ И КОД ПРИГЛАШЕНИЯ",Rect2(15,348,450,22),14,UI.GOLD)
+	UI.button(panel,"Сохранить профиль",Rect2(158,103,438,32),func(): social.update_profile(nickname.text,motto.text,avatar_picker.selected),15)
+	for i in 2:
+		var area := Rect2(13+300*i,155,290,29)
+		UI.banner(panel,area)
+		UI.heading(panel,["МОЙ ПУТЬ","РЕКОРДЫ БОССОВ"][i],area,15)
+	details = text_box("ProfileStats",Rect2(13,184,290,112))
+	records = text_box("ProfileRecords",Rect2(313,184,290,112))
+	for box in [details,records]:
+		box.bbcode_enabled = true
+		box.add_theme_constant_override("line_separation",5)
+	UI.banner(panel,Rect2(13,306,590,31))
+	connection = UI.heading(panel,"",Rect2(13,306,590,31),15)
+	UI.label(panel,"Включи сеть и отправь свой код другу. Полученный код введи в разделе «Друзья».",Rect2(13,339,590,31),13,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 	address = edit("InviteAddress","IPv4 для подключения",Rect2(13,376,178,34),45)
 	var addresses: PackedStringArray = social.network.endpoints()
 	address.text = addresses[0]
@@ -259,8 +286,11 @@ func friends_screen() -> void:
 	join = UI.button(panel,"Добавить друга",Rect2(420,9,183,34),func(): social.add_friend(invite.text),14)
 	contacts = list_box("FriendContacts",Rect2(13,52,190,345))
 	contacts.item_selected.connect(select_contact)
-	avatar = UI.picture(panel,null,Rect2(213,52,59,59),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
-	details = text_box("FriendProfile",Rect2(280,52,323,295))
+	UI.plate(panel,Rect2(213,52,74,74),UI.INK,UI.GOLD)
+	UI.picture(panel,RAIL_ICONS[1],Rect2(225,64,50,50))
+	UI.button(panel,"Мой код",Rect2(213,135,74,32),func(): open(PROFILE),13)
+	avatar = UI.picture(panel,null,Rect2(217,56,66,66),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	details = text_box("FriendProfile",Rect2(292,52,311,295))
 	details.bbcode_enabled = true
 	details.add_theme_constant_override("line_separation",3)
 	write_friend = UI.button(panel,"Написать",Rect2(213,359,183,38),func(): open(DIRECT),15)
@@ -432,7 +462,9 @@ func fill_contacts(list: ItemList, chosen: String) -> void:
 			DIRECT: count = social.unread_count("direct",peer)
 			TRADE: count = social.unread_count("trades",peer)
 		var marker := "  ·  "+badge_text(count) if count > 0 else ""
-		var index := list.add_item(social.name_of(peer)+" · "+social.status_of(peer)+marker)
+		var person: Dictionary = social.data.contacts[peer].profile
+		var index := list.add_item(marker+social.name_of(peer),avatar_crop(person.avatar,int(person.get("costume",0))))
+		list.set_item_tooltip(index,social.name_of(peer)+" · "+social.status_of(peer))
 		list.set_item_metadata(index,peer)
 		list.set_item_custom_fg_color(index,UI.GOLD if count > 0 else (C.COLORS.health if online else UI.DIM))
 		if chosen == peer or keep.has(peer):
@@ -443,7 +475,8 @@ func show_history(room: String) -> void:
 	var lines := PackedStringArray()
 	for item: Dictionary in rows:
 		var stamp := Time.get_time_string_from_unix_time(item.time).left(5)
-		lines.append("%s  %s\n%s" % [stamp,item.name,item.body])
+		lines.append("%s   %s\n%s" % [UI.colored(UI.safe(item.name),UI.GOLD),UI.colored(stamp,UI.DIM),UI.safe(item.body)])
+	history.bbcode_enabled = true
 	history.text = "\n\n".join(lines) if not lines.is_empty() else "Здесь появятся сообщения."
 
 func section(title: String) -> String:
@@ -498,7 +531,11 @@ func refresh_data() -> void:
 	feedback.text = social.notice
 	match mode:
 		PROFILE:
-			details.text = overview(social.profile_summary())
+			var info: Dictionary = social.profile_summary()
+			connection.text = "ПРИГЛАШЕНИЕ   ·   СЕТЬ АКТИВНА" if social.network.enabled else "ПРИГЛАШЕНИЕ   ·   СЕТЬ ВЫКЛЮЧЕНА"
+			connection.modulate = C.COLORS.health.lightened(.42) if social.network.enabled else Color.WHITE
+			details.text = "%s  ·  %s\nУровень %s   ·   %s XP\nПобеждено боссов    %s" % [value(info,"location",UI.TEXT),value(info,"difficulty",C.COLORS.magic),value(info,"profile_level",UI.GOLD),value(info,"profile_xp",UI.DIM),value(info,"bosses",UI.GOLD)]
+			records.text = "Обычная     %s\nХардкор      %s\nБездна         %s" % [value(info,"normal",C.COLORS.health),value(info,"hardcore",C.COLORS.damage),value(info,"abyss",Color("#d0a0ff"))]
 			toggle.text = "Выключить сеть" if social.network.enabled else "Включить сеть"
 			port.editable = not social.network.enabled
 			copy.disabled = not social.network.enabled
@@ -511,7 +548,7 @@ func refresh_data() -> void:
 			equipment_button.text = "Сводка" if show_equipment else "Экипировка"
 			if friend.is_empty():
 				avatar.texture = null
-				details.text = "Введи код друга и выбери его в списке.\nСвой код можно скопировать в профиле."
+				details.text = "[center][color=#efc785]Собери свою компанию[/color][/center]\n\n1. В профиле включи сеть.\n\n2. Вставь код друга в поле сверху и нажми «Добавить друга».\n\n3. Выбери портрет слева, чтобы начать диалог или обмен."
 			else:
 				var profile: Dictionary = friend.profile
 				avatar.texture = avatar_crop(profile.avatar,int(profile.get("costume",0)))

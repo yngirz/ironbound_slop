@@ -20,13 +20,13 @@ const PROFILE_UNLOCKS := {
 	12:[["Бездна","Цепочка боссов откроется после завершения хардкора."]]
 }
 const TAB_UNLOCKS := {1:2,4:3,5:3,8:7,9:10}
-const LEGACY_GROUPS := ["","master","tier3","tier4"]
-const GEAR_KEYS := ["gear","priestGear","gunnerGear","assassinGear","succubusGear","runemageGear","linaGear","klinGear","archerGear","swordsmanGear","noonGear","samuraiGear","abysswitchGear", "soulguideGear", "archivistGear", "executionerGear", "harlequinGear", "bonequeenGear", "mothmotherGear"]
-const HP_KEYS := ["hp","priestHP","gunnerHP","assassinHP","succubusHP","runemageHP","linaHP","klinHP","archerHP","swordsmanHP","noonHP","samuraiHP","abysswitchHP", "soulguideHP", "archivistHP", "executionerHP", "harlequinHP", "bonequeenHP", "mothmotherHP"]
-const LEVEL_KEYS := ["level","priestLevel","gunnerLevel","assassinLevel","succubusLevel","runemageLevel","linaLevel","klinLevel","archerLevel","swordsmanLevel","noonLevel","samuraiLevel","abysswitchLevel", "soulguideLevel", "archivistLevel", "executionerLevel", "harlequinLevel", "bonequeenLevel", "mothmotherLevel"]
-const XP_KEYS := ["xp","priestXP","gunnerXP","assassinXP","succubusXP","runemageXP","linaXP","klinXP","archerXP","swordsmanXP","noonXP","samuraiXP","abysswitchXP", "soulguideXP", "archivistXP", "executionerXP", "harlequinXP", "bonequeenXP", "mothmotherXP"]
-const POINT_KEYS := ["points","priestPoints","gunnerPoints","assassinPoints","succubusPoints","runemagePoints","linaPoints","klinPoints","archerPoints","swordsmanPoints","noonPoints","samuraiPoints","abysswitchPoints", "soulguidePoints", "archivistPoints", "executionerPoints", "harlequinPoints", "bonequeenPoints", "mothmotherPoints"]
-const TALENT_KEYS := ["skills","priestSkills","gunnerSkills","assassinSkills","succubusSkills","runemageSkills","linaSkills","klinSkills","archerSkills","swordsmanSkills","noonSkills","samuraiSkills","abysswitchSkills", "soulguideSkills", "archivistSkills", "executionerSkills", "harlequinSkills", "bonequeenSkills", "mothmotherSkills"]
+const LEGACY_GROUPS := ["","master","tier3","tier4","special","rush","storm"]
+const GEAR_KEYS := ["gear","priestGear","gunnerGear","assassinGear","succubusGear","runemageGear","linaGear","klinGear","archerGear","swordsmanGear","noonGear","samuraiGear","abysswitchGear", "soulguideGear", "archivistGear", "executionerGear", "harlequinGear", "bonequeenGear", "mothmotherGear","martyrGear","maidGear","aureliaGear"]
+const HP_KEYS := ["hp","priestHP","gunnerHP","assassinHP","succubusHP","runemageHP","linaHP","klinHP","archerHP","swordsmanHP","noonHP","samuraiHP","abysswitchHP", "soulguideHP", "archivistHP", "executionerHP", "harlequinHP", "bonequeenHP", "mothmotherHP","martyrHP","maidHP","aureliaHP"]
+const LEVEL_KEYS := ["level","priestLevel","gunnerLevel","assassinLevel","succubusLevel","runemageLevel","linaLevel","klinLevel","archerLevel","swordsmanLevel","noonLevel","samuraiLevel","abysswitchLevel", "soulguideLevel", "archivistLevel", "executionerLevel", "harlequinLevel", "bonequeenLevel", "mothmotherLevel","martyrLevel","maidLevel","aureliaLevel"]
+const XP_KEYS := ["xp","priestXP","gunnerXP","assassinXP","succubusXP","runemageXP","linaXP","klinXP","archerXP","swordsmanXP","noonXP","samuraiXP","abysswitchXP", "soulguideXP", "archivistXP", "executionerXP", "harlequinXP", "bonequeenXP", "mothmotherXP","martyrXP","maidXP","aureliaXP"]
+const POINT_KEYS := ["points","priestPoints","gunnerPoints","assassinPoints","succubusPoints","runemagePoints","linaPoints","klinPoints","archerPoints","swordsmanPoints","noonPoints","samuraiPoints","abysswitchPoints", "soulguidePoints", "archivistPoints", "executionerPoints", "harlequinPoints", "bonequeenPoints", "mothmotherPoints","martyrPoints","maidPoints","aureliaPoints"]
+const TALENT_KEYS := ["skills","priestSkills","gunnerSkills","assassinSkills","succubusSkills","runemageSkills","linaSkills","klinSkills","archerSkills","swordsmanSkills","noonSkills","samuraiSkills","abysswitchSkills", "soulguideSkills", "archivistSkills", "executionerSkills", "harlequinSkills", "bonequeenSkills", "mothmotherSkills","martyrSkills","maidSkills","aureliaSkills"]
 const BASE_HEALTH := [600,420,480,450,650,445,425,570,415,505,420,475] + C.Expansion.HP
 const HEALTH_GAIN := [120,84,96,92,125,87,86,109,83,102,82,91] + C.Expansion.HP_GAIN
 const MOB_RARITY := [1.0,.38,.10,.012]
@@ -109,7 +109,7 @@ static func fresh() -> Dictionary:
 		"attempt":false, "attack":0.0, "enemyAttack":0.0, "hits":0, "time":0.0, "activeTime":0.0,
 		"auto":true, "done":false, "paused":false, "logs":["Путь начинается."],
 		"stamp":int(Time.get_unix_time_from_system() * 1000), "selectedHero":0,
-		"meta":{"slots":1,"gold":0,"luck":0,"bag":0,"xp":0,"travel":0,"master":{},"tier3":{},"tier4":{}},
+		"meta":{"slots":1,"gold":0,"luck":0,"bag":0,"xp":0,"travel":0,"master":{},"tier3":{},"tier4":{},"special":{},"rush":{},"storm":{}},
 		"partySlots":[0,-1,-1], "vacatedHealth":[1.0,1.0,1.0], "seals":0, "sealCell":-1, "sealMeter":0, "packLeft":1, "encounterSize":1,
 		"cool":filled(6,0.0), "gunnerCD":filled(3,0.0), "ward":0.0, "stun":0.0, "bless":0.0,
 		"cast":0.0, "castKind":0, "castTarget":0, "bolt":0.0, "boltCD":0.0, "gunnerShot":0.0,
@@ -323,7 +323,7 @@ func xp_multiplier() -> float:
 	return (1.0 + .12 * s.meta.xp) * (1.0 + .04 * master("xp") + upper_bonus("xp",.06,.08)) * (2.475 if s.hell else (1.5 if s.hardcore else 1.0))
 
 func rarity_multiplier() -> float:
-	return loot_multiplier()/(1.0-.055*s.meta.luck)
+	return loot_multiplier()*(1+.08*legacy_rank("luck",4))/(1.0-.055*s.meta.luck)
 
 func loot_multiplier() -> float:
 	return 1.0+.04*master("luck")+upper_bonus("luck",.04,.06)
@@ -667,7 +667,7 @@ func wipe_marks() -> Array:
 	return s.wipeMarksHell if s.hell else (s.wipeMarksHardcore if s.hardcore else s.wipeMarksNormal)
 
 func movement_multiplier() -> float:
-	return 1.0+.04*legacy_rank("travel",0)+.03*master("travel")+upper_bonus("travel",.03,.04)
+	return 1.0+.04*legacy_rank("travel",0)+.03*master("travel")+upper_bonus("travel",.03,.04)+.01*legacy_rank("travel",4)+.02*legacy_rank("travel",5)+.03*legacy_rank("travel",6)
 
 func abyss_record_label() -> String:
 	var seconds := floori(s.abyssBest)
@@ -801,7 +801,7 @@ func respec(hero: int) -> bool:
 
 func legacy_price(key: String, tier: int) -> int:
 	var price := legacy_next_price(key,tier)
-	if price >= 0 and tier > 0 and legacy_rank(key,tier-1) < C.legacy_required(key,tier):
+	if price >= 0 and tier > 0 and legacy_rank(key,C.legacy_parent(tier)) < C.legacy_required(key,tier):
 		return -1
 	return price
 
@@ -815,6 +815,10 @@ func legacy_next_price(key: String, tier: int) -> int:
 		if key == "slots":
 			return [0,240,1100,12500,18000,26000,32000,40000,52000,68000,84000,104000][current] if current < 12 else 128000+24000*(current-12)
 		return roundi(int(C.LEGACY[key][5][current])*(2.5+current*1.6))
+	if tier >= 4 and key == "travel":
+		return roundi([100000,1000000,10000000][tier-4]*pow(1.35,current)/1000)*1000
+	if tier >= 4:
+		return [180000,1200000,10000000][tier-4]*(1 << (current*2))
 	return roundi([0,8500,55000,240000][tier]*pow(current+1,1.75))
 
 func buy_legacy(key: String, tier: int) -> bool:
@@ -1127,7 +1131,7 @@ func sell_bag(ids: Array = [], sort_after := true) -> int:
 func sale_price(item: Dictionary) -> int:
 	var raw := float(item.power)
 	var effective := effective_item_power(raw)
-	return roundi((effective*2.0+(raw-effective)*.45)*gold_multiplier()*(1+upper_bonus("bag",.08,.12)))
+	return roundi((effective*2.0+(raw-effective)*.45)*gold_multiplier()*(1+upper_bonus("bag",.08,.12)+.15*legacy_rank("bag",4)))
 
 func record_progress(_event: String, _fields: Dictionary = {}, _snapshot := false) -> void:
 	pass

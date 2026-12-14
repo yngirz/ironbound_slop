@@ -35,7 +35,7 @@ const HARD_CLEAR_XP := [500,675,900,1175,1520,1860,2300,2900,3700,5100]
 const NORMAL_CLEAR_GOLD := [0,25,45,75,120,190,290,420,600,900]
 const HARD_CLEAR_GOLD := [145,180,240,320,430,560,720,910,1150,1500]
 const SUPPORT_SKILLS := [2,3,4,9,12,13,16,18,19,21,23,29,30,32,33,34]
-const AUTO_ORDER := [32,2,3,4,9,12,13,16,18,19,21,23,15,17,14,0,1,5,6,7,8,10,11,20,22,29,24,25,26,27,28,30,31,33,34,41,40,39,45,51,53,55,56,36,37,38,42,43,44,46,47,48,49,50,52,54]
+const AUTO_ORDER := [32,2,3,4,9,12,13,16,18,19,21,23,15,17,14,0,1,5,6,7,8,10,11,20,22,29,24,25,26,27,28,30,31,33,34,41,40,39,45,51,53,55,56,36,37,38,42,43,44,46,47,48,49,50,52,54, 59, 57, 58, 62, 60, 61, 63, 64, 65]
 const EMPTY_EFFECTS := {"swing":0.0,"hurt":0.0,"enemy_hurt":0.0,"enemy_swing":0.0,"death":0.0,"heal":0.0,"blessing":0.0,
 	"assassin_strike":0.0,"assassin_dodge":0.0,"assassin_evade":0.0,"assassin_shadow":0.0,
 	"priest_hurt":0.0,"gunner_hurt":0.0,"assassin_hurt":0.0}
@@ -83,6 +83,7 @@ func present(event: Dictionary) -> void:
 func assign_party(position: int, hero: int) -> bool:
 	var changed_party := super.assign_party(position,hero)
 	if changed_party:
+		expansion.trio.dismiss(self)
 		expansion = ExpansionCombat.new()
 		if not active(C.SUCCUBUS):
 			dismiss_charmed()
@@ -121,7 +122,7 @@ func advance_camp(delta: float) -> void:
 		s.campRemaining = 0.0
 		s.campBuff = CAMP_BUFF_SECONDS
 		restore_party()
-		log_entry("Отряд отдохнул · +15% урона, +20% золота за бой")
+		log_entry("Отряд отдохнул · +%d%% урона, +20%% золота за бой" % camp_damage_percent())
 		changed()
 
 func tick(delta: float) -> void:
@@ -176,6 +177,8 @@ func tick(delta: float) -> void:
 		var key := hp_key(hero)
 		var regen: float = values.health*(.008/6 if hero == C.KNIGHT else .003 if hero == C.PRIEST else .002)
 		var before: float = s[key]
+		if hero==19 and expansion.trio.stand>0:regen=0
+		if hero!=21 and expansion.trio.curse>s.time:regen*=.5
 		s[key] = minf(values.health,before+regen*delta)
 		fight_reports.add(C.HERO_IDS[hero],"regeneration",s[key]-before)
 	s.cycle += delta
@@ -454,6 +457,7 @@ func end_shadow() -> void:
 	fx("assassin_shadow",.42)
 
 func restore_party() -> void:
+	expansion.trio.dismiss(self)
 	for hero in range(C.HERO_IDS.size()):
 		s[hp_key(hero)] = stats(hero).health
 	s.klinShield = -1.0
@@ -531,6 +535,7 @@ func can_cast(index: int) -> bool:
 	if index < 0 or index >= C.ACTIVE.size() or index in C.PASSIVE_SKILLS or s.enemy == null or s.cycle < ENTRY_TIME or s.paused or s.campRemaining > 0.0 or (s.done and not s.abyss) or cooldown(index) > 0:
 		return false
 	var hero := floori(index/3.0)
+	if expansion.trio.is_copy(hero) and index%3!=0:return false
 	if index == 10 and (ignores_hero(hero) or shadow_position() > 302):
 		return false
 	if not active(hero) or s[hp_key(hero)] <= 0:
@@ -878,10 +883,11 @@ func cast_new_skill(index: int, hero: int) -> bool:
 
 func stats(hero: int) -> Dictionary:
 	var values := super.stats(hero)
+	expansion.trio.modify(self,hero,values)
 	if expansion.blessing_until > s.time:
 		values.speed *= ExpansionCombat.GUIDE_HASTE
 	if s.campBuff > 0.0:
-		values.damage *= CAMP_DAMAGE
+		values.damage *= 1.0+.01*camp_damage_percent()
 	if hero == C.NOON and noon_rage > 0:
 		values.damage *= 1.35+.05*s.noonSkills[6]
 		values.speed *= 1.65
@@ -1146,8 +1152,10 @@ func spawn_enemy() -> void:
 	expansion.jobs.clear()
 	finish_fight_report("replaced")
 	end_shadow()
+	expansion.trio.dismiss(self)
 	recover_downed_allies()
 	s.vacatedHealth.fill(1.0)
+	expansion.trio.reset_wave()
 	encounter_serial += 1
 	pet_pending.clear()
 	pet_fx.clear()
@@ -1244,6 +1252,7 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 			hunt_mark.wait = .6
 			amount *= 1+hunt_mark.bonus
 		var effective := minf(target.hp,amount)
+		expansion.trio.record(self,target,effective)
 		track_metric(Meter.DAMAGE,effective,source)
 		fight_reports.add(C.HERO_IDS[source],"damage_dealt",effective)
 		if not offline and dialogue.ready() and effective >= target.max*.36:
@@ -1278,10 +1287,12 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 
 func finish_hits(fallen: Array) -> bool:
 	for target in fallen:
+		expansion.trio.collect(self,0)
 		s.enemies.erase(target)
 		win_battle(target.b)
 	sync_enemies()
 	if not fallen.is_empty() and s.enemies.is_empty():
+		expansion.trio.shatter(self)
 		end_shadow()
 		hunt_mark.clear()
 		blood_mark.clear()
@@ -1328,6 +1339,8 @@ func win_battle(boss: bool) -> void:
 	if not offline_farm:
 		var route_progress := goal if boss else route_position(s.kills+1,goal,s.farmLock or s.cleared[stage])
 		reward = roundi(reward*(1.0+route_gold_percent(route_progress,goal)/100.0))
+	if boss:
+		reward = roundi(reward*(1+.2*legacy_rank("gold",4)))
 	reward = roundi(reward*C.combat_gold_multiplier(stage)*s.debugModifiers[2]*event_multiplier(0,stage,1.75))
 	if s.campBuff > 0.0:
 		reward = roundi(reward*CAMP_GOLD)
@@ -1339,7 +1352,7 @@ func win_battle(boss: bool) -> void:
 		xp_reward = (HARD_CLEAR_XP if s.hardcore else NORMAL_CLEAR_XP)[stage] if first_clear else (92+stage*5)/3.0
 	elif s.hardcore or stage > 0:
 		xp_reward *= 30.0/C.previous_route_goal(stage,s.hardcore)
-	var awarded_xp := roundi(xp_reward*xp_multiplier()*event_multiplier(2,stage,1.5))
+	var awarded_xp := roundi(xp_reward*xp_multiplier()*(1+.15*legacy_rank("xp",4) if boss else 1.0)*event_multiplier(2,stage,1.5))
 	fight_reports.experience(awarded_xp)
 	earn_experience(awarded_xp)
 	if not boss:
@@ -1429,6 +1442,11 @@ func enemy_strike(attacker: Variant = null) -> void:
 	attacker.pose = .42
 	attacker.aimX = charmed.x if decoy else hero_x(living[primary])
 	attacker.heavyPose = heavy
+	var trio=expansion.trio
+	if not heavy and kind=="ranged" and trio.vacuum>s.time and trio.caught<5 and expansion.alive(self,20):
+		trio.caught+=1
+		expansion.effect(self,20,0,enemy_x(attacker),.45,"collect",20)
+		return
 	var base: float = attacker.atk*(1.65 if heavy else 1.0)
 	if s.stage == 9 and attacker.b and attacker.hp < attacker.max*.35:
 		base *= 1.22
@@ -1508,6 +1526,8 @@ func take_hit(hero: int, power: float, magic: bool, heavy: bool, attacker: Dicti
 		amount -= shield
 		fight_reports.add(hero_id,"shield_absorbed",shield)
 		if rune_guard.amount <= 0:
+			expansion.trio.collect(self,1)
+			expansion.friend(hero).broken=true
 			rune_guard.clear()
 	if hero == C.KLIN:
 		var field := klin_shield()
@@ -1520,6 +1540,9 @@ func take_hit(hero: int, power: float, magic: bool, heavy: bool, attacker: Dicti
 			amount -= absorbed/shield_factor
 			shield += absorbed
 			fight_reports.add(hero_id,"shield_absorbed",absorbed)
+			if s.klinShield <= 0:
+				expansion.trio.collect(self,1)
+				expansion.friend(hero).broken=true
 			if s.klinShield <= 0 and s.klinCD[2] <= 0 and not frame_was_active:
 				activate_klin_frame()
 		if frame_was_active:
@@ -1549,11 +1572,27 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 	var key := hp_key(hero)
 	var before: float = s[key]
 	var maximum: float = stats(hero).health
+	var trio=expansion.trio
+	if hero!=19 and trio.bond>s.time and expansion.alive(self,19):
+		var redirected=amount*.42*(1.35 if trio.curse>s.time else 1.0)
+		var hp=s.martyrHP
+		apply_health_hit(19,redirected,power,magic,heavy,attacker,true)
+		trio.cup=minf(1,trio.cup+maxf(0,hp-s.martyrHP)*1.6/stats(19).health)
+		amount*=.30
 	var after_damage := maxf(0.0,before-amount)
+	if hero==19 and after_damage<=0 and (not trio.rescued or trio.stand>0):
+		if not trio.rescued:
+			trio.rescued=true
+			trio.stand=s.time+5
+			trio.debt=maximum*.5
+		after_damage=1
 	var actual_loss := before-after_damage
 	s[key] = after_damage
 	expansion.took_damage(self,hero,actual_loss,maximum)
-	if heavy and magic and expansion.alive(self,N.MOTH) and actual_loss > 0.0:
+	trio.hurt(self,hero,actual_loss,maximum)
+	if heavy and magic and actual_loss>0 and (expansion.alive(self,N.MOTH) or expansion.alive(self,20) or expansion.alive(self,21)):
+		trio.collect(self,2)
+		if hero!=21 and not trio.is_copy(hero):trio.gain(self,1)
 		expansion.friend(hero).wound = s.time+3.0
 	var phoenix_saved := before > 0.0 and after_damage <= 0.0 and expansion.save_life(self,hero)
 	if phoenix_saved:
@@ -1572,6 +1611,7 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 	fight_reports.add(hero_id,"damage_taken",actual_loss)
 	fight_reports.observe(hero_id,s[key],maximum)
 	if before > 0 and s[key] == 0:
+		trio.death(self,hero)
 		if not offline:
 			dialogue.react("fallen",living_party(),-1,.95)
 		var species: int = attacker.get("species",s.stage)
@@ -1594,6 +1634,8 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 		fx("assassin_hurt",.22)
 
 func credit_heal(hero: int, amount: float, maximum: float, healer := -1, allow_echo := true) -> void:
+	if hero==19 and expansion.trio.stand>0:return
+	if hero!=21 and expansion.trio.curse>s.time:amount*=.5
 	if allow_echo and expansion.blessing_until > s.time:
 		amount *= ExpansionCombat.GUIDE_HEALING
 	if expansion.hero_effects.get(hero,{}).get("wound",0.0) > s.time:
@@ -1602,6 +1644,7 @@ func credit_heal(hero: int, amount: float, maximum: float, healer := -1, allow_e
 		amount *= 1.12
 	var key := hp_key(hero)
 	var effective := minf(amount,maxf(0,maximum-s[key]))
+	if amount-effective>maximum*.005:expansion.trio.collect(self,3)
 	s[key] += effective
 	if effective >= maximum*.025:
 		present({"kind":"heal","hero":hero,"healer":healer})
@@ -1758,6 +1801,7 @@ func reset_progress() -> Error:
 	return OK
 
 func clear_encounter() -> void:
+	expansion.trio.dismiss(self)
 	s.vacatedHealth.fill(1.0)
 	expansion = ExpansionCombat.new()
 	pet_pending.clear()
@@ -1934,3 +1978,6 @@ func debug_gold(amount: int) -> void:
 	s.gold = maxi(0,before+amount)
 	record_progress("debug_gold",{"change":s.gold-before})
 	changed()
+
+func camp_damage_percent() -> int:
+	return roundi((CAMP_DAMAGE-1.0)*100)+5*legacy_rank("slots",4)

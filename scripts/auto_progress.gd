@@ -12,15 +12,18 @@ const MODE_GOLD:= 1
 const MODES:= ["Прохождение", "Фарм золота"]
 const FARM_SAMPLE_SECONDS:= 120.0
 const STRATEGIES:= ["Сбалансированный", "Выживание", "Быстрая зачистка", "Двойная поддержка"]
-const TANKS:= [C.KNIGHT, C.KLIN, C.SUCCUBUS, C.Expansion.EXECUTIONER, C.Expansion.QUEEN]
-const SUPPORT:= [C.PRIEST, C.RUNEMAGE, C.LINA, C.Expansion.GUIDE, C.Expansion.MOTH]
-const DAMAGE:= [C.GUNNER, C.ARCHER, C.SWORDSMAN, C.ASSASSIN, C.NOON, C.SAMURAI, C.Expansion.WITCH, C.Expansion.ARCHIVIST, C.Expansion.HARLEQUIN]
+const TANKS:= [C.KNIGHT, C.KLIN, C.SUCCUBUS, C.Expansion.EXECUTIONER, C.Expansion.QUEEN,C.Expansion.MARTYR]
+const SUPPORT:= [C.PRIEST, C.RUNEMAGE, C.LINA, C.Expansion.GUIDE, C.Expansion.MOTH,C.Expansion.MAID]
+const DAMAGE:= [C.GUNNER, C.ARCHER, C.SWORDSMAN, C.ASSASSIN, C.NOON, C.SAMURAI, C.Expansion.WITCH, C.Expansion.ARCHIVIST, C.Expansion.HARLEQUIN,C.Expansion.GOLD]
 const RECRUIT_ORDER:= [C.PRIEST, C.GUNNER, C.KLIN, C.ARCHER, C.RUNEMAGE, C.LINA, C.SWORDSMAN, C.SUCCUBUS, C.ASSASSIN, C.NOON, C.SAMURAI,
-	C.Expansion.WITCH, C.Expansion.GUIDE, C.Expansion.ARCHIVIST, C.Expansion.EXECUTIONER, C.Expansion.HARLEQUIN, C.Expansion.QUEEN, C.Expansion.MOTH]
+	C.Expansion.WITCH, C.Expansion.GUIDE, C.Expansion.ARCHIVIST, C.Expansion.EXECUTIONER, C.Expansion.HARLEQUIN, C.Expansion.QUEEN, C.Expansion.MOTH, C.Expansion.MARTYR, C.Expansion.MAID, C.Expansion.GOLD]
 const STRATEGY_RECRUITS:= [[], [C.KLIN], [C.ARCHER, C.SWORDSMAN], [C.RUNEMAGE, C.LINA]]
 
 var game
 var enabled:= false
+const NEW_TEAM := [C.Expansion.MARTYR,C.Expansion.MAID,C.Expansion.GOLD]
+var prefer_new := true
+var auto_camp := true
 var party_locked:= false
 var mode:= MODE_CAMPAIGN
 var journal:= Journal.new()
@@ -176,7 +179,7 @@ func note(event: String, action: String, reason: String, details:= {}) -> void :
 	journal.append(row)
 	log_error = journal.flush()
 	recent.append("%s · %s\n%s" % [timer, action, reason])
-	if recent.size() > 5:
+	if recent.size() > 40:
 		recent.remove_at(0)
 
 func tick(delta: float) -> bool:
@@ -191,7 +194,7 @@ func tick(delta: float) -> bool:
 func decide() -> bool:
 	var now:= float(game.s.activeTime)
 	var safe: bool = game.s.enemy == null and not game.s.attempt
-	if safe and not game.s.abyss and not game.s.done and game.s.rest <= 0.0 and game.profile_level() >= 3 and game.s.campBuff <= 0.0 and game.s.campRetry <= now and game.start_camp():
+	if auto_camp and safe and not game.s.abyss and not game.s.done and game.s.rest <= 0.0 and game.profile_level() >= 3 and game.s.campBuff <= 0.0 and game.s.campRetry <= now and game.start_camp():
 		note("camp","Отряд отдыхает","30 минут до возобновления похода. Отдых усиливает урон и золото за бой.")
 		return true
 	var changed:= observe(now)
@@ -401,13 +404,13 @@ func ensure_frontline() -> bool:
 	if not tanks.is_empty():
 		if game.s.partySlots[0] in tanks:
 			return false
-		var chosen:= best_hero(TANKS, [])
+		var chosen: int = NEW_TEAM[0] if prefer_new and game.available(NEW_TEAM[0]) else best_hero(TANKS, [])
 		if chosen >= 0 and game.assign_party(0, chosen):
 			note("party", "Танк · " + C.SHORT[chosen], "Танк защищает переднюю линию.")
 			return true
 		return false
 	if game.hero_choices() > 0:
-		for hero: int in TANKS:
+		for hero: int in ([NEW_TEAM[0]] + TANKS if prefer_new else TANKS):
 			if game.recruit_hero(hero):
 				note("recruit", "Открыт танк · " + C.SHORT[hero], "Приоритет передней линии.")
 				return true
@@ -427,6 +430,8 @@ func manage_party() -> bool:
 			priorities = TANKS + RECRUIT_ORDER
 		if game.party_capacity() == C.PARTY_LIMIT and TANKS.any( func(h): return game.available(h)):
 			priorities = STRATEGY_RECRUITS[strategy] + RECRUIT_ORDER
+		if prefer_new:
+			priorities = NEW_TEAM + priorities
 		for hero: int in priorities:
 			if not game.available(hero) and game.recruit_hero(hero):
 				note("recruit", "Открыт герой · " + C.SHORT[hero], "Расширяю выбор героев для текущей стратегии.", {"hero": C.HERO_IDS[hero]})
@@ -446,14 +451,25 @@ func manage_party() -> bool:
 	var complete: bool = game.s.partySlots.slice(0, game.party_capacity()).all( func(h): return game.available(h))
 	if complete and (game.s.retryZone >= 0 or game.s.farmLock or int(game.s.total) < recover_until_total):
 		return false
-	if complete and now - last_party_change < PARTY_CHANGE_COOLDOWN and trial.is_empty():
+	var missing_priority := false
+	if prefer_new:
+		for slot in range(game.party_capacity()):
+			if game.available(NEW_TEAM[slot]) and game.s.partySlots[slot] != NEW_TEAM[slot]:
+				missing_priority = true
+	if complete and not missing_priority and now - last_party_change < PARTY_CHANGE_COOLDOWN and trial.is_empty():
 		return false
+	if prefer_new and not trial.is_empty() and game.available(NEW_TEAM[trial.slot]):
+		trial.clear()
 	update_trial(roles)
 	for position in range(game.party_capacity()):
 		var reserved: int = trial.get("hero", -1)
 		var excluded:= wanted.duplicate()
 		if reserved >= 0 and position != trial.slot:
 			excluded.append(reserved)
+		if prefer_new:
+			for later in range(position+1,game.party_capacity()):
+				if game.available(NEW_TEAM[later]):
+					excluded.append(NEW_TEAM[later])
 		var pool: Array = roles[position].duplicate()
 		if reserved < 0 or position != trial.slot:
 			for candidate in range(C.HERO_IDS.size()):
@@ -461,6 +477,10 @@ func manage_party() -> bool:
 					if candidate not in pool:
 						pool.append(candidate)
 		var hero:= reserved if reserved >= 0 and position == trial.slot else best_hero(pool, excluded)
+		if prefer_new and game.available(NEW_TEAM[position]):
+			hero = NEW_TEAM[position]
+		elif hero < 0:
+			hero = best_hero(pool,wanted)
 		if hero < 0:
 			break
 		wanted.append(hero)
@@ -498,11 +518,13 @@ func update_trial(roles: Array) -> void :
 	var position:= -1
 	var priority:= - INF
 	for slot in range(3):
+		if prefer_new and game.available(NEW_TEAM[slot]):
+			continue
 		var candidates: Array = roles[slot] if slot < 2 else DAMAGE + SUPPORT
 		if slot == 0:
 			candidates = TANKS
 		for candidate: int in candidates:
-			if not game.available(candidate) or game.active(candidate):
+			if not game.available(candidate) or game.active(candidate) or (prefer_new and candidate in NEW_TEAM):
 				continue
 			var potential:= 20.0 - float(trial_counts.get(candidate, 0)) * 5.0 + (0.8 if slot > 0 else 0.0)
 			if candidate in roles[slot]:
@@ -716,7 +738,7 @@ func upgrade_legacy() -> bool:
 	var gold:= gold_after_talents()
 	for index in range(order.size()):
 		var key: String = order[index]
-		for level in range(4):
+		for level in range(5):
 			var price: int = game.legacy_price(key, level)
 			if price < 0 or price > gold:
 				continue
