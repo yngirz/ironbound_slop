@@ -48,6 +48,7 @@ var store := Store.new()
 var social := Friends.new()
 var pages: Control
 var battle: Control
+var battle_layer := 0
 var arena: Control
 var tab_buttons: Array[Button] = []
 var tab_sheens: Array[ColorRect] = []
@@ -114,6 +115,13 @@ var collapse: Button
 var settings: Button
 var tabs: Control
 var game_frame: Panel
+var taskbar_mode := false
+var strip := preload("res://scripts/taskbar_strip.gd").new()
+var strip_anchor := .5
+var strip_zoom := DEFAULT_ZOOM
+var expanded_battle := false
+var normal_position := Vector2i.ZERO
+var normal_saved := false
 var compact := false
 var compact_tween: Tween
 var zoom := DEFAULT_ZOOM
@@ -177,6 +185,9 @@ func _ready() -> void:
 		var config := ConfigFile.new()
 		if config.load(WINDOW_PREFS) == OK:
 			zoom = clampi(int(config.get_value("window","scale",DEFAULT_ZOOM)),MIN_ZOOM,MAX_ZOOM)
+			taskbar_mode = config.get_value("window","taskbar",false) == true
+			strip_zoom = clampi(int(config.get_value("window","strip_zoom",DEFAULT_ZOOM)),MIN_ZOOM,MAX_ZOOM)
+			strip_anchor = clampf(float(config.get_value("window","strip_anchor",.5)),0,1)
 			pinned = config.get_value("window","pinned",false) == true
 			show_notices = config.get_value("window","notices",true) == true
 			show_dialogue = config.get_value("window","hero_dialogue",true) == true
@@ -193,6 +204,7 @@ func _ready() -> void:
 		social.path = "user://ironbound_friends_ui_test.json"
 	add_child(social)
 	construct()
+	var start_folded: bool = taskbar_mode and not game.s.starterPending and offline_report.get("elapsed",0.0) <= Store.OFFLINE_REPORT_SECONDS
 	social.changed.connect(update_social_badge)
 	social.unread_changed.connect(update_social_badge)
 	tray = Tray.new()
@@ -204,6 +216,9 @@ func _ready() -> void:
 		begin_starter_selection()
 	else:
 		switch_page(0)
+	if start_folded:
+		compact = true
+		apply_strip_menu()
 	if offline_report.get("elapsed",0.0) > Store.OFFLINE_REPORT_SECONDS:
 		show_offline_summary(offline_report)
 	paint()
@@ -322,9 +337,9 @@ func construct() -> void:
 	collapse = UI.button(arena,"Меню",Rect2(399,8,62,29),toggle_compact,15)
 	settings = UI.button(arena,"Настройки",Rect2(465,8,87,29),func(): switch_page(7),14)
 	settings.name = "Settings"
-	var minimize := UI.button(arena,"−",Rect2(556,8,27,29),toggle_compact,18)
+	var minimize := UI.button(arena,"−",Rect2(556,8,27,29),minimize_to_strip,18)
 	minimize.name = "MinimizeGame"
-	minimize.tooltip_text = "Свернуть или раскрыть верхнее меню"
+	hover_hint.bind_text(minimize,"Свернуть бой к панели задач")
 	var close := UI.button(arena,"×",Rect2(587,8,27,29),close_game,18)
 	close.name = "CloseGame"
 	close.tooltip_text = "Свернуть в трей. Для выхода используй меню значка."
@@ -334,6 +349,7 @@ func construct() -> void:
 	battle.show_dialogue = show_dialogue
 	battle.dialogue_scale = dialogue_scale/100.0
 	UI.put(arena,battle,Rect2(2,44,616,231))
+	battle_layer = battle.get_index()
 	place = UI.strong(UI.label(arena,"",Rect2(10,47,298,24),15,UI.TEXT))
 	enemy = UI.strong(UI.label(arena,"",Rect2(311,47,298,24),15,UI.TEXT,HORIZONTAL_ALIGNMENT_RIGHT))
 	for label in [place,enemy]:
@@ -512,6 +528,8 @@ func construct() -> void:
 	interface_fx.top_level = true
 	add_child(interface_fx)
 	build_hero_inbox()
+	strip.setup(self)
+	add_child(strip)
 	var window := get_window()
 	window.borderless = true
 	window.unresizable = true
@@ -598,6 +616,8 @@ func close_hero_inbox(immediate := false) -> void:
 
 func finish_close_hero_inbox() -> void:
 	inbox_open = false
+	if taskbar_mode and DisplayServer.get_name() != "headless":
+		strip.snap(screen_area())
 	hero_inbox.hide()
 	update_window_hit_region()
 	paint_hero_inbox()
@@ -971,10 +991,100 @@ func begin_starter_selection() -> void:
 	switch_page(4)
 	pages.show_starter_guide()
 
+func current_zoom() -> int:
+	return strip_zoom if taskbar_mode else zoom
+
+func minimize_to_strip() -> void:
+	if game.s.starterPending or is_instance_valid(profile_popup) or is_instance_valid(auto_popup) or has_node("OfflineSummary"):
+		return
+	if not taskbar_mode:
+		set_taskbar_mode(true)
+	elif not compact:
+		toggle_compact()
+	else:
+		expanded_battle = false
+		apply_strip_menu()
+
+func set_taskbar_mode(enabled: bool) -> void:
+	if enabled == taskbar_mode or (compact_tween and compact_tween.is_running()):
+		return
+	close_hero_inbox(true)
+	if enabled:
+		normal_position = get_window().position
+		normal_saved = true
+	taskbar_mode = enabled
+	expanded_battle = false
+	compact = false
+	if enabled and not game.s.starterPending:
+		switch_page(0)
+		compact = true
+	apply_strip_menu()
+	resize_game_window(not enabled and not normal_saved)
+	if not enabled and normal_saved:
+		var area := screen_area()
+		get_window().position = normal_position.clamp(area.position,area.end-get_window().size)
+	save_window_preferences()
+	if not compact:
+		pages.refresh(true)
+	paint()
+
+func apply_strip_menu() -> void:
+	tabs.visible = not compact
+	pages.visible = not compact
+	strip.bar.visible = not compact
+	strip.menu.text = "Меню" if compact else "Скрыть"
+	paint_hero_inbox()
+	reflow()
+	update_window_hit_region()
+
+func expand_battle() -> void:
+	expanded_battle = true
+	reflow()
+
+func sync_strip(top: int) -> void:
+	var use_strip: bool = taskbar_mode and not expanded_battle and game.s.campRemaining <= 0
+	strip.position = Vector2(0,top)
+	strip.visible = use_strip
+	arena.visible = not use_strip
+	if battle.taskbar_mode != use_strip:
+		battle.moving_view = true
+		battle.taskbar_mode = use_strip
+		battle.clip_contents = not use_strip
+		var parent: Node = strip.field if use_strip else arena
+		battle.reparent(parent,false)
+		parent.move_child(battle,0 if use_strip else battle_layer)
+		battle.position = Vector2(18,49) if use_strip else Vector2(2,44)
+		battle.size = Vector2(576,216) if use_strip else Vector2(616,231)
+		if battle.speech_layer.is_inside_tree():
+			battle.speech_layer.reparent(parent,false)
+		else:
+			sync_speech_layer.call_deferred()
+		battle.moving_view = false
+		battle.queue_redraw()
+
+func sync_speech_layer() -> void:
+	if battle.speech_layer.get_parent() != battle.get_parent():
+		battle.speech_layer.reparent(battle.get_parent(),false)
+
 func toggle_compact() -> void:
 	if is_instance_valid(profile_popup) or is_instance_valid(auto_popup) or has_node("OfflineSummary"):
 		return
 	if game.s.starterPending or (is_instance_valid(compact_tween) and compact_tween.is_running()):
+		return
+	if taskbar_mode:
+		if not compact:
+			pages.ack_bag_view()
+			close_hero_inbox(true)
+		compact = not compact
+		expanded_battle = false
+		apply_strip_menu()
+		if not compact:
+			pages.refresh(true)
+			var reveal := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			for panel: Control in [pages,tabs,strip.bar,game_frame]:
+				reveal.tween_property(panel,"modulate:a",1.0,.18).from(0.0)
+			reveal.tween_property(pages,"position:y",float(PANEL_TOP),.20).from(PANEL_TOP+14.0)
+			reveal.tween_property(tabs,"position:y",4.0,.20).from(18.0)
 		return
 	if compact:
 		compact = false
@@ -1020,12 +1130,16 @@ func animate_top_menu(opening: bool) -> void:
 
 func reflow() -> void:
 	var top := PANEL_TOP+int(pages.layout_height())+2
+	sync_strip(top)
+	game_frame.visible = not strip.visible or not compact
 	arena.position = Vector2(4,top)
 	if not (is_instance_valid(compact_tween) and compact_tween.is_running()):
 		var y := float(top) if compact else 4.0
 		game_frame.position = Vector2(4,y)
 		game_frame.size = Vector2(BATTLE_SIZE.x,top+BATTLE_SIZE.y-y)
-	var next := Vector2i(FULL_WIDTH+SIDE_RAIL_WIDTH,top+BATTLE_SIZE.y+4)
+	if strip.visible:
+		game_frame.size.y = top+38
+	var next := Vector2i(FULL_WIDTH+SIDE_RAIL_WIDTH,top+(strip.HEIGHT if strip.visible else BATTLE_SIZE.y+4))
 	if next != frame_size:
 		var first_layout := frame_size == Vector2i.ZERO
 		frame_size = next
@@ -1039,7 +1153,10 @@ func update_window_hit_region() -> void:
 		var right := float(frame_size.x)+left
 		var bottom := float(frame_size.y)
 		var points: Array[Vector2]
-		if compact:
+		if compact and strip.visible:
+			var top := strip.position.y-2
+			points.assign([Vector2(left,top),Vector2(right,top),Vector2(right,bottom),Vector2(left,bottom)])
+		elif compact:
 			var top := arena.position.y-2
 			points.assign([Vector2(left,top),Vector2(left+FULL_WIDTH,top),Vector2(left+FULL_WIDTH,bottom),Vector2(left,bottom)])
 		elif inbox_open:
@@ -1056,10 +1173,13 @@ func update_window_hit_region() -> void:
 	get_window().mouse_passthrough_polygon = outline
 
 func zoom_by(delta: int) -> void:
-	set_zoom(zoom+delta)
+	set_zoom(current_zoom()+delta)
 
 func set_zoom(percent: int) -> void:
-	zoom = clampi(percent,MIN_ZOOM,MAX_ZOOM)
+	if taskbar_mode:
+		strip_zoom = clampi(percent,MIN_ZOOM,MAX_ZOOM)
+	else:
+		zoom = clampi(percent,MIN_ZOOM,MAX_ZOOM)
 	save_window_preferences()
 	resize_game_window()
 
@@ -1067,6 +1187,9 @@ func save_window_preferences() -> void:
 	if not testing:
 		var config := ConfigFile.new()
 		config.set_value("window","scale",zoom)
+		config.set_value("window","taskbar",taskbar_mode)
+		config.set_value("window","strip_zoom",strip_zoom)
+		config.set_value("window","strip_anchor",strip_anchor)
 		config.set_value("window","pinned",pinned)
 		config.set_value("window","notices",show_notices)
 		config.set_value("window","hero_dialogue",show_dialogue)
@@ -1113,6 +1236,8 @@ func screen_area() -> Rect2i:
 
 func applied_zoom() -> float:
 	var screen := screen_area().size-Vector2i(8,8)
+	if taskbar_mode:
+		return minf(strip_zoom/100.0,minf(float(screen.x)/(frame_size.x+dock_offset()),float(screen.y)/frame_size.y))
 	return minf(zoom/100.0,minf(float(screen.x)/(frame_size.x+dock_offset()),float(screen.y)/(PANEL_TOP+pages.layout_height()+BATTLE_SIZE.y+6)))
 
 func dock_offset() -> int:
@@ -1134,7 +1259,10 @@ func resize_game_window(center := false) -> void:
 		var left_reserve := roundi(float(offset)*proposed.x/window.content_scale_size.x)
 		anchor = area.position+((area.size-proposed)/2)-Vector2i(left_reserve/2,0)
 	window.size = proposed
-	window.position = anchor.clamp(area.position,area.end-proposed)
+	if taskbar_mode:
+		strip.snap(area)
+	else:
+		window.position = anchor.clamp(area.position,area.end-proposed)
 	update_window_hit_region()
 
 func add_window_drag_handle(parent: Control, area: Rect2) -> void:
@@ -1143,7 +1271,10 @@ func add_window_drag_handle(parent: Control, area: Rect2) -> void:
 	handle.mouse_default_cursor_shape = Control.CURSOR_MOVE
 	handle.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			get_window().start_drag()
+			if taskbar_mode:
+				strip.drag_input(event)
+			else:
+				get_window().start_drag()
 			handle.accept_event())
 	UI.put(parent,handle,area)
 
@@ -1471,6 +1602,8 @@ func _process(delta: float) -> void:
 		save_now()
 
 func paint() -> void:
+	if taskbar_mode and strip.visible != (not expanded_battle and game.s.campRemaining <= 0):
+		reflow()
 	var data: Dictionary = game.s
 	camp_view.refresh()
 	battle.visible = data.campRemaining <= 0.0
@@ -1587,6 +1720,8 @@ func show_profile_unlocks(preview_level := 0) -> void:
 	if rows.is_empty():
 		return
 
+	if taskbar_mode and compact:
+		toggle_compact()
 	profile_guide_level = latest
 	profile_guide_wait = 0.0
 	profile_popup = ColorRect.new()

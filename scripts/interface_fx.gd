@@ -104,7 +104,7 @@ func trade(items: Array[Dictionary], coin: Texture2D, salvage: bool) -> void:
 func _draw() -> void:
 	if suspended:
 		return
-	if is_instance_valid(frame):
+	if is_instance_valid(frame) and frame.is_visible_in_tree():
 		draw_frame_glint(frame.get_global_rect())
 	if is_instance_valid(hovered) and hovered.is_visible_in_tree() and not hovered.has_meta("own_hover_fx"):
 		draw_hover(clipped_rect(hovered),accent(hovered),hovered is BaseButton and hovered.disabled)

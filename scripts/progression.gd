@@ -451,7 +451,7 @@ func stats(hero: int) -> Dictionary:
 		C.KLIN:
 			result.health *= 1+.06*s.klinSkills[0]
 			result.damage *= 1+.07*s.klinSkills[2]
-		C.ARCHER, C.SWORDSMAN, C.NOON, C.SAMURAI, 12, 13, 14, 15, 16, 17, 18:
+		_: # Standard first row for all heroes without custom talent layouts.
 			var talents: Array = s[TALENT_KEYS[hero]]
 			result.damage *= 1+.07*talents[0]
 			result.health *= 1+.06*talents[1]

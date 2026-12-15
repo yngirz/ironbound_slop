@@ -49,6 +49,8 @@ const ASSASSIN_MOTION_SCALE := .40
 const STRIKE_POSES := [1,2,2,3,3,5,7]
 const SUPPORT_POSES := [1,4,4,5,5,7,7]
 var game
+var taskbar_mode := false
+var moving_view := false
 var textures := {}
 var visual_time := 0.0
 var charmed_visual_x := -1.0
@@ -214,6 +216,8 @@ func _process(delta: float) -> void:
 		speech_layer.queue_redraw()
 
 func _exit_tree() -> void:
+	if moving_view:
+		return
 	ExpansionVFX.veil=null
 	ExpansionVFX.halo=null
 	if is_instance_valid(speech_layer):
@@ -739,13 +743,16 @@ func _draw() -> void:
 	var state: Dictionary = game.s
 	var z := 9 if state.abyss else int(state.stage)
 	var walking := is_marching()
-	draw_rect(Rect2(0,0,320,120),Color("#221d2e"))
-	# All drawing uses the original 320×120 battlefield coordinates.
-	if z < 2:
-		tiled_world("bg0",travel*.27,-48,192,BACKDROP[z],zoom)
+	if taskbar_mode:
+		draw_strip_route(z)
 	else:
-		draw_biome(z)
-	draw_route(z)
+		draw_rect(Rect2(0,0,320,120),Color("#221d2e"))
+		# All drawing uses the original 320×120 battlefield coordinates.
+		if z < 2:
+			tiled_world("bg0",travel*.27,-48,192,BACKDROP[z],zoom)
+		else:
+			draw_biome(z)
+		draw_route(z)
 	var fight: Dictionary = game.effects
 	var lineup: Array = state.partySlots
 	for hero in range(hero_level_labels.size()):
@@ -1094,7 +1101,8 @@ func update_flame() -> void:
 	var scale := size/Vector2(320,120)
 	var start := clampf(float(action.x)+19.0,0.0,319.0)
 	flame_rect.position = Vector2(start,45.0)*scale
-	flame_rect.size = Vector2(maxf(1,320-start),48.0)*scale
+	var end_x := (get_viewport_rect().size.x-position.x)/scale.x if taskbar_mode else 320.0
+	flame_rect.size = Vector2(maxf(1,end_x-start),48.0)*scale
 	flame_material.set_shader_parameter("strength",strength)
 	flame_material.set_shader_parameter("phase",t)
 
@@ -1589,6 +1597,25 @@ func draw_biome(stage: int) -> void:
 
 const SCENERY = preload("res://assets/world_scenery.png")
 const PATHS = preload("res://assets/world_paths.png")
+
+func draw_strip_route(stage: int) -> void:
+	# Two depths of landmarks, separated by open sky. Keep feet at y=99.
+	for depth in 2:
+		var spacing := 160 if depth == 0 else 120
+		var offset := fposmod(travel*(.31 if depth == 0 else .60),spacing*2)
+		for i in range(-1,7):
+			var x := floorf(i*spacing-offset)-24
+			if x < -145 or x > 385:
+				continue
+			var id := stage*2+(i+depth+2)%2
+			var src := Rect2(id%4*192,int(id/4)*110,192,110)
+			var w := (123.0 if i%2 else 98.0) if depth == 0 else (76.0 if i%2 else 87.0)
+			var h := w*110/192
+			var tint := Color(.54,.55,.72,.72) if depth == 0 else Color(.85,.82,.92,.96)
+			draw_texture_rect_region(SCENERY,Rect2(x,96-h,w,h),src,tint)
+	var left := -floorf(fposmod(travel*(1.60 if stage<2 else 1.11),640.0))
+	for repeat in range(-1,2):
+		draw_texture_rect_region(PATHS,Rect2(left+repeat*640,94,640,26),Rect2(0,68*stage,1280,68),Color(.87,.86,.92))
 
 func draw_route(stage: int) -> void:
 	# Two landmarks per zone. The 480-unit loop divides the travel wrap exactly.

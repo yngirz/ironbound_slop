@@ -20,7 +20,38 @@ func attack_count(boost):
   g.tick_new_hero_effects(g.STEP)
   g.new_hero_attack(21,g.stats(21),g.STEP)
  return g.action_serial
+func check_trio_talents():
+ var g=Game.new()
+ g.s.meta.slots=22
+ g.s.heroUnlocked.fill(true)
+ g.s.partySlots=[19,20,21]
+ for h in g.s.partySlots:
+  var base=g.stats(h)
+  var talents=g.s[g.TALENT_KEYS[h]]
+  for n in [1,5]:
+   for i in 3:talents[i]=n
+   var stats=g.stats(h)
+   check(is_equal_approx(stats.damage,base.damage*(1+.07*n)),"Attack talent %d rank %d" % [h,n])
+   check(is_equal_approx(stats.health,base.health*(1+.06*n)),"Health talent %d rank %d" % [h,n])
+   check(is_equal_approx(stats.crit,base.crit+.02*n),"Crit talent %d rank %d" % [h,n])
+  talents.fill(0)
+ for n in [0,1,5]:
+  var sim=Game.training_copy(g.s,1)
+  sim.s[sim.TALENT_KEYS[21]][7]=n
+  sim.expansion.trio.coins=6
+  sim.expansion.cast(sim,21,2)
+  sim.s.time+=1
+  sim.expansion.tick(sim,1)
+  var power=sim.stats(21).damage*(1+.12*n)
+  sim.s.time+=1.1
+  sim.expansion.tick(sim,1.1)
+  check(is_equal_approx(sim.meter.totals[0],6*1.5*power),"Crown blades rank %d" % n)
+  sim.s.time+=.5
+  sim.expansion.tick(sim,.5)
+  check(is_equal_approx(sim.meter.totals[0],(6*1.5+5)*power),"Crown impact rank %d" % n)
+
 func _initialize():
+ check_trio_talents()
  var normal=attack_count(false)
  var fast=attack_count(true)
  print("Auto attacks ",normal," -> ",fast)

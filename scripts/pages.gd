@@ -2127,20 +2127,27 @@ func draw_debug() -> void:
 func draw_settings() -> void:
 	head("НАСТРОЙКИ")
 	UI.plate(content,Rect2(10,48,600,149),UI.INK)
-	UI.heading(content,"Масштаб игры",Rect2(24,60,350,34),21,HORIZONTAL_ALIGNMENT_LEFT)
-	var percent := UI.label(content,"%d%%" % app.zoom,Rect2(475,60,114,34),23,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.heading(content,"Масштаб над панелью задач" if app.taskbar_mode else "Масштаб игры",Rect2(24,60,350,34),21,HORIZONTAL_ALIGNMENT_LEFT)
+	var percent := UI.label(content,"%d%%" % app.current_zoom(),Rect2(475,60,114,34),23,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 	var slider := HSlider.new()
 	slider.name = "ZoomSlider"
 	slider.min_value = app.MIN_ZOOM
 	slider.max_value = app.MAX_ZOOM
 	slider.step = 1
-	slider.value = app.zoom
+	slider.value = app.current_zoom()
 	style_settings_slider(slider)
 	UI.put(content,slider,Rect2(26,104,558,27))
 	slider.value_changed.connect(func(value: float):
-		app.set_zoom(roundi(value))
-		percent.text = "%d%%" % app.zoom)
-	UI.label(content,"Размер ограничен экраном.",Rect2(24,143,300,32),14,UI.DIM)
+		percent.text = "%d%%" % roundi(value)
+		if not slider.has_meta("drag_zoom") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			app.set_zoom(roundi(value)))
+	slider.drag_started.connect(func(): slider.set_meta("drag_zoom",true))
+	slider.drag_ended.connect(func(_changed: bool):
+		slider.remove_meta("drag_zoom")
+		if roundi(slider.value) != app.current_zoom():
+			app.set_zoom(roundi(slider.value)))
+	var dock := setting_check("Над панелью задач","TaskbarMode",143,app.taskbar_mode,app.set_taskbar_mode,364)
+	app.hover_hint.bind_text(dock,"Тяните поле боя вдоль панели задач. У каждого режима свой масштаб.")
 	var reset_zoom := UI.button(content,"По умолчанию",Rect2(421,143,164,34),func(): slider.value = app.DEFAULT_ZOOM,15)
 	reset_zoom.name = "ZoomReset"
 	UI.plate(content,Rect2(10,209,600,136),UI.INK)
