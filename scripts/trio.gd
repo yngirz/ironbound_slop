@@ -48,7 +48,8 @@ func reset_wave():
 
 func ready(g, h, k):
 	match h*3+k:
-		57, 63: return g.living_party().size()>1
+		63: return curse <= g.s.time and g.living_party().size()>1
+		57: return g.living_party().size()>1
 		59: return cup >= 1 and stand == 0
 		62: return total() >= 12
 		65: return coins >= 6
@@ -76,6 +77,7 @@ func hurt(g, h, loss, mx):
 		f.tribute = fmod(fraction, .15)
 
 func death(g, h):
+	if h == G: curse = 0
 	if h==G:shatter(g)
 	if is_copy(h):
 		shell = -1
@@ -106,11 +108,12 @@ func modify(g, h, v):
 		v.health *= .40
 	if g.s.time<haste: v.speed *= 1.24
 	if h == G:
-		if curse>g.s.time: v.damage += stolen
+		if curse>g.s.time:
+			v.damage += stolen
+			v.crit = minf(.95,v.crit+.20)
 		v.damage *= 1+lost.size()*(.35+.03*g.rank(G, 6))
 		v.speed *= 1+lost.size()*.2
 		v.crit = minf(.95, v.crit+.15*lost.size())
-	elif curse>g.s.time: v.damage *= .70
 
 func record(g, target, amount):
 	if stand>0:
@@ -212,11 +215,12 @@ func cast(g, h, k, p):
 				var loss = minf(g.s[key]*.18, maxf(0, g.s[key]-1))
 				g.s[key] -= loss
 				hurt(g, a, loss, g.stats(a).health)
-				stolen += g.stats(a).damage*.30*amp
+				stolen += g.stats(a).damage*amp
 				if not is_copy(a):gain(g, 1)
 				collect(g, 2)
 				x.effect(g, G, 0, g.hero_x(a), 1, "chains", a)
 			curse = now+CURSE_DURATION
+			g.bind_allies()
 		64:
 			for m in enemies:
 				if m.hp>t.hp: t = m
@@ -273,6 +277,7 @@ func tick(g):
 		pending.erase(job)
 		var h = job[1]
 		if not x.alive(g, h) or enemies.is_empty():continue
+		if g.chained(h) and job[2] != 4:continue
 		var p = job[3]
 		var i = job[4]
 		var t = enemies[int(i)%enemies.size()]

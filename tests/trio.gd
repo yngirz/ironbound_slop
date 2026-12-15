@@ -19,10 +19,11 @@ func _initialize():
  m.hp=900000
  m.max=m.hp
  var hp=g.s.maidHP
- var d=g.stats(20).damage
+ var d=g.stats(20).damage+g.stats(19).damage+g.stats(21).damage
+ var crit=g.stats(21).crit
  t.cast(g,21,0,10)
  check(is_equal_approx(t.curse-g.s.time,12.0),"twelve second curse")
- check(is_equal_approx(g.s.maidHP,hp*.82) and is_equal_approx(g.stats(20).damage,d*.70),"curse")
+ check(is_equal_approx(g.s.maidHP,hp*.82) and is_equal_approx(g.stats(21).damage,d) and is_equal_approx(g.stats(21).crit,crit+.20),"curse")
  var left=g.s.maidHP
  g.credit_heal(20,10,hp,20)
  check(is_equal_approx(g.s.maidHP,left+5),"healing")
@@ -50,6 +51,32 @@ func _initialize():
  check(Save.new().install(restored,g.s.duplicate(true)) and restored.available(21),"roundtrip")
  g.spawn_enemy()
  check(t.copy<0 and g.stats(19).health==640 and g.s.martyrHP==640,"next wave")
+ for h in range(21):
+  var b=Game.new()
+  b.s.starterPending=false
+  b.s.meta.slots=22
+  b.s.heroUnlocked.fill(true)
+  b.s.partySlots=[h,21,-1]
+  b.restore_party()
+  b.spawn_enemy()
+  b.s.cycle=12
+  b.s.enemy.attackIn=99
+  b.s.enemy.x=124
+  b.s.enemy.hp=1000000
+  b.s.enemy.max=1000000
+  var tr=b.expansion.trio
+  tr.cast(b,21,0,10)
+  var start=b.hero_x(h)
+  for n in 3:check(not b.can_cast(3*h+n),"active skill blocked "+str(h))
+  for step in 230:b.tick(.05)
+  check(b.chained(h) and not b.chained(21) and b.hero_x(h)==start,"held in place "+str(h))
+  check(not b.new_action.has(h),"no attacks "+str(h))
+  if h==17:check(b.expansion.bones>0,"passive resource")
+  b.s.time=tr.curse
+  check(not b.chained(h),"released "+str(h))
+  tr.curse=b.s.time+12
+  tr.death(b,21)
+  check(not b.chained(h),"release on death")
  var route=Game.new()
  route.s.gold=1000000000
  for tier in range(7):

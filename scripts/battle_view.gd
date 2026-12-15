@@ -274,6 +274,9 @@ func update_positions(delta: float) -> void:
 			step_settle[hero] = 0.0
 			step_destination[hero] = -1.0
 			continue
+		if game.chained(hero):
+			hero_motion[hero]=false
+			continue
 		var target: float = game.hero_x(hero)
 		var previous: float = painted_heroes[hero]
 		if previous < 0:
@@ -463,6 +466,7 @@ func projectile_time(hero: int, origin: Vector2, target: Vector2, speed: float, 
 	return 0.0 if inside_weapon else minf(maximum,maxf(0,origin.distance_to(target)-10.0)/speed)
 
 func hero_recoil(hero: int) -> float:
+	if game.chained(hero):return 0.0
 	for index in range(moments.size()-1,-1,-1):
 		var moment := moments[index]
 		if moment.get("hero",-1) == hero and moment.kind in ["hero_hit","dodge"]:
@@ -710,7 +714,7 @@ func chain_time() -> float:
 	return left if game.s.enemy!=null else minf(left,.34*trio_visibility)
 
 func kneel(hero:int,x:float,age:float,tint:Color) -> void:
-	var pose:=13 if age<.13 or age>.56 else 14
+	var pose:=13 if age<.13 or age>Trio.CURSE_DURATION-.10 else 14
 	match hero:
 		C.KNIGHT:draw_knight_frame(pose,x,tint)
 		C.PRIEST:
@@ -782,7 +786,8 @@ func _draw() -> void:
 			local_pose = Transform2D.IDENTITY
 		draw_set_transform_matrix(Transform2D(0.0,zoom,0.0,Vector2.ZERO)*local_pose)
 		var chain_age:=Trio.CURSE_DURATION-curse_time
-		if hero!=21 and not knocked_out and chain_age>.055 and chain_age<.66:
+		if game.chained(hero) and not knocked_out:
+			draw_set_transform(Vector2.ZERO,0,zoom)
 			kneel(hero,x,chain_age,tint)
 			continue
 		match hero:

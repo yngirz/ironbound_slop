@@ -325,6 +325,7 @@ func heal_pollen(g, hero: int, fraction: float) -> void:
 func resolve(g, job: Dictionary) -> bool:
 	var hero: int = job.hero
 	var slot: int = job.slot
+	if g.chained(hero) and not (hero==N.QUEEN and slot==2):return false
 	if hero>=19 and slot>=0:return trio.cast(g,hero,slot,job.power)
 	if slot == -1:
 		var target: Dictionary = job.targets[0]

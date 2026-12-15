@@ -210,6 +210,9 @@ func tick(delta: float) -> void:
 		return
 	if auto_actions():
 		return
+	for hero in living:
+		if chained(hero):
+			lineup.erase(hero)
 	s.boltCD = maxf(0,s.boltCD-delta)
 	if s.bolt > 0:
 		s.bolt = maxf(0,s.bolt-delta)
@@ -377,6 +380,24 @@ func approach_range(origin: float, target: float, reach: float, speed: float) ->
 		return origin
 	return move_toward(origin,target-signf(distance)*boundary,speed)
 
+func chained(hero:int) -> bool:
+	return hero != N.GOLD and s.enemy != null and expansion.trio.curse > s.time
+
+func bind_allies() -> void:
+	# Interrupt actions only. Ongoing ailments, regeneration and reactive passives keep ticking.
+	noon_beam.clear()
+	noon_fireball.clear()
+	samurai_dash.clear()
+	samurai_sequence.clear()
+	s.bolt = 0.0
+	s.cast = 0.0
+	s.gunnerAnim = 0.0
+	s.shadowTime = 0.0
+	for ally in living_party():
+		if ally != N.GOLD:
+			new_action.erase(ally)
+			s.heroX[ally] = hero_x(ally)
+
 func advance_positions(delta: float, living: Array) -> void:
 	if s.enemy == null or living.is_empty():
 		return
@@ -384,7 +405,7 @@ func advance_positions(delta: float, living: Array) -> void:
 	for enemy: Dictionary in s.enemies:
 		enemy_front = minf(enemy_front,enemy_x(enemy))
 	for hero: int in living:
-		if hero_channeling(hero) or (hero >= N.FIRST and new_action.has(hero)):
+		if chained(hero) or hero_channeling(hero) or (hero >= N.FIRST and new_action.has(hero)):
 			continue
 		if ignores_hero(hero):
 			s.heroX[hero] = shadow_position()
@@ -392,7 +413,7 @@ func advance_positions(delta: float, living: Array) -> void:
 		var target: Dictionary = hero_target(hero)
 		var next := approach_range(hero_x(hero),enemy_x(target),C.ATTACK_RANGES[hero],hero_move_speed(hero)*delta)
 		s.heroX[hero] = minf(next,maxf(0.0,enemy_front-FRONT_GAP))
-	if C.PRIEST in living and C.GUNNER in living and party_position(C.PRIEST) == 1:
+	if not chained(C.PRIEST) and C.PRIEST in living and C.GUNNER in living and party_position(C.PRIEST) == 1:
 		var behind := maxf(16.0,hero_x(C.GUNNER)-8.0)
 		if hero_x(C.PRIEST) > behind:
 			s.heroX[C.PRIEST] = move_toward(hero_x(C.PRIEST),behind,hero_move_speed(C.PRIEST)*delta)
@@ -516,7 +537,7 @@ func auto_actions() -> bool:
 	return false
 
 func can_fire() -> bool:
-	return active(C.GUNNER) and s.gunnerHP > 0 and s.cycle >= ENTRY_TIME and hero_in_range(C.GUNNER)
+	return not chained(C.GUNNER) and active(C.GUNNER) and s.gunnerHP > 0 and s.cycle >= ENTRY_TIME and hero_in_range(C.GUNNER)
 
 func cooldown_bank(index: int) -> Array:
 	if index >= N.FIRST*3:
@@ -535,6 +556,7 @@ func can_cast(index: int) -> bool:
 	if index < 0 or index >= C.ACTIVE.size() or index in C.PASSIVE_SKILLS or s.enemy == null or s.cycle < ENTRY_TIME or s.paused or s.campRemaining > 0.0 or (s.done and not s.abyss) or cooldown(index) > 0:
 		return false
 	var hero := floori(index/3.0)
+	if chained(hero):return false
 	if expansion.trio.is_copy(hero) and index%3!=0:return false
 	if index == 10 and (ignores_hero(hero) or shadow_position() > 302):
 		return false
@@ -1293,6 +1315,7 @@ func finish_hits(fallen: Array) -> bool:
 	sync_enemies()
 	if not fallen.is_empty() and s.enemies.is_empty():
 		expansion.trio.shatter(self)
+		expansion.trio.curse=0
 		end_shadow()
 		hunt_mark.clear()
 		blood_mark.clear()
@@ -1811,6 +1834,7 @@ func clear_encounter() -> void:
 	lina_echo.clear()
 	lina_pulse = 0.0
 	finish_fight_report("interrupted")
+	expansion.trio.curse=0
 	encounter_serial += 1
 	s.heroX.fill(-1.0)
 	for key in ["cycle","attack","assassinAttack","enemyAttack","bolt","boltCD","cast","ward","stun","bless","gunnerAnim","dodgeBuff","shadowTime"]:
