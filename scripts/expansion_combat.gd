@@ -189,6 +189,8 @@ func effect(g, hero: int, slot: int, x: float, duration: float, phase := "impact
 
 func auto_attack(g, hero: int, target: Dictionary, power: float) -> bool:
 	var delay := .20
+	if hero == N.GOLD and trio.curse > g.s.time:
+		delay /= trio.CHAIN_SPEED
 	if hero in Rig.SHOT_HEROES:
 		delay += shot(g,hero,target,delay,0)
 	jobs.append({"hero":hero,"slot":-1,"targets":[target],"at":g.s.time+delay,"power":power,"style":0,"stored":0.0,"encounter":g.encounter_serial})

@@ -1052,7 +1052,10 @@ func new_hero_attack(hero: int, values: Dictionary, delta: float) -> bool:
 	if new_attack[index] < interval:
 		return false
 	new_attack[index] = fposmod(new_attack[index],interval)
-	new_action_fx(hero,-1,enemy_x(hero_target(hero)),.72 if hero >= N.FIRST else .54)
+	var duration := .72 if hero >= N.FIRST else .54
+	if hero == N.GOLD and expansion.trio.curse > s.time:
+		duration /= expansion.trio.CHAIN_SPEED
+	new_action_fx(hero,-1,enemy_x(hero_target(hero)),duration)
 	var power: float = values.damage*blessing(hero)*(1.7 if rng.randf() < values.crit else 1.0)
 	if hero >= N.FIRST:
 		return expansion.auto_attack(self,hero,hero_target(hero),power)

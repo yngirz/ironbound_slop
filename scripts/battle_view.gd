@@ -760,6 +760,8 @@ func _draw() -> void:
 	draw_synergy_field()
 	var curse_time:=chain_time()
 	if curse_time>0:
+		if game.active(21) and state.aureliaHP>0:
+			ExpansionVFX.Gold.aura(self,ExpansionVFX,aura_center(21),visual_time,curse_time)
 		for ally in game.living_party():
 			if ally!=21:
 				ExpansionVFX.Gold.seal(self,ExpansionVFX,Vector2(aura_center(ally).x,100),visual_time,curse_time)
@@ -1037,6 +1039,7 @@ func draw_expansion_hero(hero: int, x: float, walking: bool, down: bool, tint: C
 			var kind:int=action.kind
 			var contact:float=.20 if kind<0 else ExpansionRig.CONTACT_TIMES[kind-36]
 			var elapsed=action_age(hero,action)
+			if hero==21 and kind<0:contact*=action.duration/.72
 			var release=4
 			var path=[20,21,28,29,30,31,29,28,20]
 			if hero==20:path=[20,28,28,29,30,30,29,31,20]

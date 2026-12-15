@@ -188,6 +188,7 @@ static func draw_shot(canvas: CanvasItem, event: Dictionary, target: Vector2, t:
 	var origin: Vector2 = event.origin
 	var line := (target-origin).normalized()
 	var tint: Color = N.COLORS[int(event.hero)-N.FIRST]
+	if event.hero==N.GOLD and canvas.chain_time()>0:tint=Gold.SCARLET
 	var at := origin.lerp(target,t)
 	if event.hero == N.HARLEQUIN:
 		at.y -= sin(t*PI)*11.0
@@ -282,11 +283,13 @@ static func stamp(c,id:int,p:Vector2,w:float,h:float,alpha:float,angle:=0.0):
 	var uv=PackedVector2Array()
 	for q in [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN]:
 		uv.append((Vector2(id%6,id/6)+q)/6.)
-	c.draw_colored_polygon(corners,Color(1,1,1,alpha),uv,ART)
+	var tint:=Color(1,.13,.24,alpha) if id in [28,35] and c.chain_time()>0 else Color(1,1,1,alpha)
+	c.draw_colored_polygon(corners,tint,uv,ART)
 
 static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
 	var s:int=e.slot
 	var h:int=e.hero
+	if h==N.GOLD and c.chain_time()>0:col=Gold.SCARLET
 	var center=p-Vector2(0,25)
 	var r=sin(t*PI)
 	if e.phase=="blessing":
@@ -308,8 +311,8 @@ static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
 	if e.phase=="chains":
 		var source=c.aura_center(21)
 		var pulse=center.lerp(source,t)-Vector2(0,19*r)
-		plume(c,pulse,(center-source)*.3+Vector2(0,8),5,Color(Gold.HONEY,a))
-		glow(c,pulse,Vector2(15,13),Color.GOLD,a)
+		plume(c,pulse,(center-source)*.3+Vector2(0,8),5,Color(Gold.fire(c),a))
+		glow(c,pulse,Vector2(15,13),Gold.fire(c),a)
 		return
 	if e.phase=="charge":
 		mist(c,p,t,col,a*.7,22)
@@ -348,7 +351,7 @@ static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
 				floor_ring(c,p,39*t,col,a,t*3)
 			else:stamp(c,2,center,69,76,a)
 		65:
-			wisps(c,center,t,38,Gold.HONEY,a,19)
+			wisps(c,center,t,38,Gold.fire(c),a,19)
 		60:
 			stamp(c,12,center,56,66,a)
 			for i in 9:
@@ -389,7 +392,7 @@ static func trio_aura(c,g,h,p:Vector2,clock:float):
 		for i in b.coins:
 			var ang=clock*1.6+i*TAU/12
 			var coin=p+Vector2(cos(ang)*21,sin(ang)*10-19)
-			glow(c,coin,Vector2(12,10),Color.GOLD,.62*fade)
+			glow(c,coin,Vector2(12,10),Gold.fire(c),.62*fade)
 			stamp(c,35,coin,6,6,fade)
 	if h==20:
 		if b.vacuum>now:stamp(c,12,p+Vector2(25,2+sin(clock*9)*2),40,40,.74*fade)

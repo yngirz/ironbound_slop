@@ -7,7 +7,24 @@ func check(ok,msg):
  if not ok:
   push_error(msg)
   failures+=1
+func attack_count(boost):
+ var g=Game.new()
+ g.s.meta.slots=22
+ g.s.heroUnlocked.fill(true)
+ g.s.partySlots=[19,20,21]
+ g.restore_party()
+ g.spawn_enemy()
+ if boost:g.expansion.trio.curse=g.s.time+121
+ for i in 1200:
+  g.s.time+=g.STEP
+  g.tick_new_hero_effects(g.STEP)
+  g.new_hero_attack(21,g.stats(21),g.STEP)
+ return g.action_serial
 func _initialize():
+ var normal=attack_count(false)
+ var fast=attack_count(true)
+ print("Auto attacks ",normal," -> ",fast)
+ check(normal>0 and absf(float(fast)/normal-1.4)<.04,"measured chain haste")
  var g=Game.new()
  g.s.meta.slots=22
  g.s.heroUnlocked.fill(true)
@@ -20,14 +37,17 @@ func _initialize():
  m.max=m.hp
  var hp=g.s.maidHP
  var d=g.stats(20).damage+g.stats(19).damage+g.stats(21).damage
+ var speed=g.stats(21).speed
  var crit=g.stats(21).crit
  t.cast(g,21,0,10)
  check(is_equal_approx(t.curse-g.s.time,12.0),"twelve second curse")
  check(is_equal_approx(g.s.maidHP,hp*.82) and is_equal_approx(g.stats(21).damage,d) and is_equal_approx(g.stats(21).crit,crit+.20),"curse")
+ check(is_equal_approx(g.stats(21).speed,speed*1.4),"chain haste")
  var left=g.s.maidHP
  g.credit_heal(20,10,hp,20)
  check(is_equal_approx(g.s.maidHP,left+5),"healing")
  t.curse=0
+ check(is_equal_approx(g.stats(21).speed,speed),"chain haste ends")
  t.cast(g,19,0,10)
  left=g.s.maidHP
  var a=g.s.martyrHP

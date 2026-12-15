@@ -11,6 +11,7 @@ var debt := 0.0
 var coins := 0
 var lost := {}
 var stolen := 0.0
+const CHAIN_SPEED := 1.4
 const CURSE_DURATION := 12.0
 var curse := 0.0
 var statue := 0.0
@@ -110,6 +111,7 @@ func modify(g, h, v):
 	if h == G:
 		if curse>g.s.time:
 			v.damage += stolen
+			v.speed *= CHAIN_SPEED
 			v.crit = minf(.95,v.crit+.20)
 		v.damage *= 1+lost.size()*(.35+.03*g.rank(G, 6))
 		v.speed *= 1+lost.size()*.2
