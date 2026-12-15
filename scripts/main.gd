@@ -106,6 +106,7 @@ var summon_hover_time := 0.0
 var farm: Button
 var portal: Button
 var portal_title: Label
+var portal_fx := ShaderMaterial.new()
 var farm_icon: Control
 var farm_stop: Label
 var retry_card: Panel
@@ -531,17 +532,17 @@ func construct() -> void:
 	add_child(interface_fx)
 	build_hero_inbox()
 	strip.setup(self)
-	portal = UI.button(arena,"",Rect2(536,127,72,98),use_portal)
+	portal = UI.button(arena,"",Rect2(548,148,48,76),use_portal)
 	portal.name = "FrontierPortal"
 	for state in ["normal","hover","pressed","focus"]:
 		portal.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 	var vortex := ColorRect.new()
 	vortex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var portal_fx := ShaderMaterial.new()
+	portal.set_meta("own_hover_fx",true)
 	portal_fx.shader = preload("res://shaders/frontier.gdshader")
 	vortex.material = portal_fx
-	UI.put(portal,vortex,Rect2(-14,0,100,108))
-	portal_title = UI.strong(UI.label(portal,"",Rect2(-97,-18,172,20),14,Color("#ffe1ac"),HORIZONTAL_ALIGNMENT_RIGHT))
+	UI.put(portal,vortex,Rect2(-12,0,72,78))
+	portal_title = UI.strong(UI.label(portal,"",Rect2(-20,-19,88,20),14,Color("#ffe1ac"),HORIZONTAL_ALIGNMENT_CENTER))
 	portal_title.add_theme_color_override("font_outline_color",Color("#250614"))
 	portal_title.add_theme_constant_override("outline_size",5)
 	portal.mouse_entered.connect(func(): vortex.modulate = Color(1.3,1.3,1.3))
@@ -1078,7 +1079,7 @@ func sync_strip(top: int) -> void:
 			node.reparent(controls,false)
 		farm.scale = Vector2.ONE*(.77 if use_strip else 1.0)
 		farm.position = Vector2(536,189) if use_strip else Vector2(568,396)
-		portal.position = Vector2(602,79) if use_strip else Vector2(536,127)
+		portal.position = Vector2(614,103) if use_strip else Vector2(548,148)
 		camp_view.set_strip(use_strip)
 		battle.moving_view = true
 		battle.taskbar_mode = use_strip
@@ -1637,7 +1638,8 @@ func _process(delta: float) -> void:
 func paint() -> void:
 	portal.visible = portal_available()
 	if portal.visible:
-		portal_title.text = C.ZONES[game.s.frontier]
+		portal_title.text = "Этап - %d" % (game.s.frontier+1)
+		portal_fx.set_shader_parameter("difficulty",2 if game.s.hell else (1 if game.s.hardcore else 0))
 	farm.visible = game.s.campRemaining <= 0
 	var data: Dictionary = game.s
 	camp_view.refresh()

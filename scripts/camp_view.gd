@@ -25,7 +25,7 @@ var spots: Array[float] = []
 var art: Node2D
 var backdrop: TextureRect
 var strip_mode := false
-var strip_info: Button
+var strip_info: Label
 var footer: Panel
 var standard: Array[Control] = []
 var leave_dialog: ColorRect
@@ -62,14 +62,21 @@ func _ready() -> void:
 
 	standard.append(heading)
 	standard.append(footer)
-	strip_info = UI.button(self,"",Rect2(490,64,197,35),confirm_leave,14)
-	strip_info.add_theme_stylebox_override("normal",UI.ornate_box(UI.INK,UI.GOLD))
+	strip_info = UI.strong(UI.label(self,"",Rect2(208,212,204,23),15,REST_TINT,HORIZONTAL_ALIGNMENT_CENTER))
+	strip_info.add_theme_color_override("font_outline_color",Color("#160d15"))
+	strip_info.add_theme_constant_override("outline_size",5)
+	strip_info.mouse_filter = Control.MOUSE_FILTER_STOP
+	strip_info.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	strip_info.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			confirm_leave())
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip_info.hide()
 
 func set_strip(enabled: bool) -> void:
 	close_leave_dialog()
 	strip_mode = enabled
+	z_index = 0 if enabled else 35
 	position = Vector2.ZERO if enabled else Vector2(2,44)
 	size = Vector2(706,244) if enabled else Vector2(616,398)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if enabled else Control.MOUSE_FILTER_STOP
@@ -79,9 +86,9 @@ func set_strip(enabled: bool) -> void:
 		names[i].visible = not enabled and i < members.size()
 		jobs[i].visible = names[i].visible
 	strip_info.visible = enabled
-	progress.reparent(strip_info if enabled else footer,false)
-	progress.position = Vector2(5,30) if enabled else Vector2(13,31)
-	progress.size = Vector2(187,5) if enabled else Vector2(390,10)
+	progress.reparent(self if enabled else footer,false)
+	progress.position = Vector2(220,233) if enabled else Vector2(13,31)
+	progress.size = Vector2(180,6) if enabled else Vector2(390,10)
 	art.position = Vector2(2,-40) if enabled else Vector2.ZERO
 	backdrop.position = Vector2(4,-38) if enabled else Vector2(2,2)
 	backdrop.material = null
@@ -143,7 +150,7 @@ func refresh() -> void:
 	timer.text = "%02d:%02d до возвращения" % [remaining/60,remaining%60]
 	progress.value = game.CAMP_REST_SECONDS-game.s.campRemaining
 	if strip_mode:
-		strip_info.text = "Привал · %02d:%02d  ×" % [remaining/60,remaining%60]
+		strip_info.text = "Привал · %02d:%02d" % [remaining/60,remaining%60]
 	var next: Array[int] = []
 	for hero: int in game.s.partySlots:
 		if game.available(hero):

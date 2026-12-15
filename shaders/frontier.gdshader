@@ -1,5 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
+uniform int difficulty = 0;
 float wave(float a,float t){
 	return sin(5.*a+t)*.055+sin(11.*a-t*2.)*.036+sin(23.*a+t*4.)*.019;
 }
@@ -25,5 +26,7 @@ void fragment(){
 	}
 	float base=length((p-vec2(.0,.97))*vec2(1.1,7.));
 	rgb+=vec3(1.,.09,.025)*exp(-base*2.);
-	COLOR=vec4(rgb,clamp(alpha+exp(-base*2.),0.,1.)*(1.-smoothstep(1.14,1.26,r)));
+	vec3 tint = difficulty == 0 ? vec3(1.,.61,.08) : (difficulty == 1 ? vec3(1.,.24,.015) : vec3(1.,.006,.035));
+	rgb = tint*rgb.r + vec3(.0,rgb.g,rgb.b);
+	COLOR=COLOR*vec4(rgb,clamp(alpha+exp(-base*2.),0.,1.)*(1.-smoothstep(1.14,1.26,r)));
 }

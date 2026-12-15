@@ -63,7 +63,11 @@ func run() -> void:
 	await process_frame
 	check(app.camp_view.is_visible_in_tree() and app.strip.visible and app.camp_view.strip_info.is_visible_in_tree(),"Camp stays in strip")
 	check(not app.farm.visible and not app.portal.visible,"Hide combat actions while resting")
-	app.camp_view.strip_info.pressed.emit()
+	check(app.strip.menu.z_index > app.camp_view.z_index and app.strip.gear.z_index > app.camp_view.z_index,"Camp below controls")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	app.camp_view.strip_info.gui_input.emit(click)
 	check(app.camp_view.leave_dialog.visible,"Confirm leaving strip camp")
 	app.camp_view.close_leave_dialog()
 	app.game.s.campRemaining = 0
@@ -80,6 +84,8 @@ func run() -> void:
 	app.expanded_battle = false
 	app.reflow()
 	check(app.portal.get_parent() == app.strip and app.farm.get_parent() == app.strip,"Strip controls")
+	check(app.portal_title.text == "Этап - 4" and app.portal.has_meta("own_hover_fx"),"Portal title and custom hover")
+	check(app.portal_title.get_rect().get_center().x == app.portal.size.x*.5,"Centered portal label")
 	app.farm.pressed.emit()
 	check(app.game.s.farmLock,"Repeat from strip")
 	app.portal.pressed.emit()

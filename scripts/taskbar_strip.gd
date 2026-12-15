@@ -46,10 +46,14 @@ func setup(owner_app) -> void:
 	handle.mouse_default_cursor_shape = Control.CURSOR_HSIZE
 	handle.gui_input.connect(drag_input)
 	menu = UI.button(self,"Меню",Rect2(574,HEIGHT-55,77,33),app.toggle_compact,15)
-	menu.add_theme_stylebox_override("normal",UI.ornate_box(UI.WINE,UI.GOLD))
+	menu.z_index = 1
+	menu.add_theme_stylebox_override("normal",UI.texture_box(UI.BUTTONS[1],8,false))
+	menu.add_theme_stylebox_override("hover",UI.gradient_box(Color("#b32932"),Color("#510e20"),Color("#ffdd89"),2,9,UI.GLOW))
+	menu.add_theme_color_override("font_hover_color",Color("#fff6d8"))
 	gear = UI.button(self,"",Rect2(655,HEIGHT-55,33,33),func(): app.switch_page(7))
 	gear.add_theme_stylebox_override("normal",UI.ornate_box(UI.INK,UI.GOLD))
 	gear.name = "StripSettings"
+	gear.z_index = 1
 	gear.draw.connect(func():
 		var ink := Color("#fff1ac") if gear.is_hovered() else UI.GOLD
 		for i in 8:
