@@ -188,19 +188,36 @@ func effect(g, hero: int, slot: int, x: float, duration: float, phase := "impact
 	g.present({"kind":"expansion_fx","follow":follow,"hero":hero,"slot":slot,"x":x,"duration":duration,"phase":phase})
 
 func auto_attack(g, hero: int, target: Dictionary, power: float) -> bool:
-	var delay := .20
-	if hero == N.GOLD and trio.curse > g.s.time:
-		delay /= trio.CHAIN_SPEED
-	if hero in Rig.SHOT_HEROES:
-		delay += shot(g,hero,target,delay,0)
-	jobs.append({"hero":hero,"slot":-1,"targets":[target],"at":g.s.time+delay,"power":power,"style":0,"stored":0.0,"encounter":g.encounter_serial})
+	var chained: bool = hero == N.GOLD and trio.curse > g.s.time
+	var targets := [target]
+	if chained:
+		targets = g.s.enemies.filter(func(enemy): return enemy.hp > 0)
+		# Shuffle a snapshot, never the formation used for targeting.
+		for i in range(targets.size()-1,0,-1):
+			var other: int = g.rng.randi_range(0,i)
+			var tmp = targets[i]
+			targets[i] = targets[other]
+			targets[other] = tmp
+	for i in targets.size():
+		var victim: Dictionary = targets[i]
+		var delay := .20
+		var arc := 0.0
+		if chained:
+			delay = delay/trio.CHAIN_SPEED+i*.045
+			arc = (10.0+12.0*i) * g.rng.randf_range(.85,1.15)
+		if hero in Rig.SHOT_HEROES:
+			delay += shot(g,hero,victim,delay,0,arc)
+		jobs.append({"hero":hero,"slot":-1,"targets":[victim],"at":g.s.time+delay,"power":power,"style":0,"stored":0.0,"encounter":g.encounter_serial})
 	return false
 
-func shot(g, hero: int, target: Dictionary, delay: float, style: int) -> float:
+func shot(g, hero: int, target: Dictionary, delay: float, style: int, arc := 0.0) -> float:
 	var origin := Rig.muzzle(hero,g.hero_x(hero))
 	var contact := Vector2(g.enemy_x(target),70.0 if target.b else 77.0)
 	var travel := Rig.flight(hero,origin,contact)
-	g.present({"kind":"expansion_shot","hero":hero,"origin":origin,"contact":contact,
+	if arc > 0:
+		arc *= clampf(origin.distance_to(contact)/65.0,.15,1.0)
+		travel += arc*.0018
+	g.present({"kind":"expansion_shot","arc":arc,"hero":hero,"origin":origin,"contact":contact,
 		"enemy":target,"windup":delay,"duration":travel,"style":style})
 	return travel
 

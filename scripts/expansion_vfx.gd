@@ -189,12 +189,12 @@ static func draw_shot(canvas: CanvasItem, event: Dictionary, target: Vector2, t:
 	var line := (target-origin).normalized()
 	var tint: Color = N.COLORS[int(event.hero)-N.FIRST]
 	if event.hero==N.GOLD and canvas.chain_time()>0:tint=Gold.SCARLET
-	var at := origin.lerp(target,t)
-	if event.hero == N.HARLEQUIN:
-		at.y -= sin(t*PI)*11.0
-	var trail := origin.lerp(target,maxf(0.0,t-.27))
-	if event.hero == N.HARLEQUIN:
-		trail.y -= sin(maxf(0.0,t-.27)*PI)*11.0
+	var arc := 11.0 if event.hero == N.HARLEQUIN else float(event.get("arc",0.0))
+	var at := origin.lerp(target,t)-Vector2.DOWN*sin(t*PI)*arc
+	var prev := maxf(0.0,t-.27)
+	var trail := origin.lerp(target,prev)-Vector2.DOWN*sin(prev*PI)*arc
+	if event.hero == N.GOLD and arc > 0:
+		line = (target-origin-Vector2.DOWN*cos(t*PI)*PI*arc).normalized()
 	glow(canvas,at,Vector2(19,15),tint,.94)
 	for i in range(5):
 		var u := i*.2

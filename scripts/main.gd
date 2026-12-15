@@ -142,6 +142,7 @@ var autostart := false
 var pin_button: Button
 var meter_panel: Panel
 var training_button: Button
+var hover_hint := preload("res://scripts/hover_hint.gd").new()
 var training: Control
 var meter_values: Array[Label] = []
 var meter_fills: Array[Panel] = []
@@ -364,10 +365,11 @@ func construct() -> void:
 	pin_button.set_pressed_no_signal(pinned)
 	var meter_button := UI.button(arena,"",Rect2(581,74,27,26),toggle_meter)
 	meter_button.name = "BattleMeter"
-	meter_button.tooltip_text = "Сводка боя за последние 60с"
+	hover_hint.bind_text(meter_button, "Сводка боя за последние 60с")
 	meter_button.add_theme_stylebox_override("normal",UI.box(Color("#471a2777"),Color("#a44a4d99")))
 	UI.picture(meter_button,icon("meter_icon"),Rect2(4,3,19,19))
 	build_meter()
+	add_child(hover_hint)
 	notice_panel = UI.plate(arena,Rect2(25,243,535,26),Color("#1a101ae0"),Color("#bd8954b3"),1)
 	notice_panel.name = "BattleNotice"
 	notice = UI.strong(UI.label(notice_panel,"",Rect2(5,0,525,26),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
@@ -429,7 +431,7 @@ func construct() -> void:
 		spells.append(button)
 	farm = UI.button(arena,"",Rect2(568,396,43,43),toggle_farm)
 	farm.name = "RepeatRoute"
-	farm.tooltip_text = "Остаться в области и фармить без автоматического вызова босса."
+	hover_hint.bind_text(farm, "Остаться в области и фармить без автоматического вызова босса.")
 	farm.toggle_mode = true
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
 		var active_state: bool = state in ["pressed","hover_pressed"]
@@ -445,7 +447,7 @@ func construct() -> void:
 	retry_card = UI.plate(arena,Rect2(391,397,170,41),UI.INK,UI.GOLD,2)
 	retry_card.name = "RecoveryRetry"
 	retry_card.add_theme_stylebox_override("panel",UI.gradient_box(Color("#432334"),UI.INK,Color("#ce9e5e"),2))
-	retry_card.tooltip_text = "Отряд фармит предыдущий этап. Когда время истечёт, он закончит текущий бой и повторит попытку. Выключение зацикливания отменяет повтор."
+	hover_hint.bind_text(retry_card, "Отряд фармит предыдущий этап. Когда время истечёт, он закончит текущий бой и повторит попытку. Выключение зацикливания отменяет повтор.")
 	retry_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	retry_caption = UI.strong(UI.label(retry_card,"",Rect2(0,1,170,17),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	retry_clock = UI.strong(UI.label(retry_card,"",Rect2(0,16,170,21),17,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
@@ -631,14 +633,13 @@ func build_meter() -> void:
 	meter_panel = UI.plate(arena,Rect2(289,102,319,173),Color("#21111bef"),Color("#a8525e"))
 	meter_panel.name = "MeterPanel"
 	meter_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	meter_panel.tooltip_text = "Урон и эффективное лечение каждого героя за 60с. Остальные показатели общие для отряда."
 	meter_panel.add_theme_stylebox_override("panel",UI.ornate_box(Color("#2a1720f8"),UI.GOLD))
 	UI.heading(meter_panel,"СВОДКА БОЯ · ДО 60с",Rect2(32,1,278,22),14)
 	training_button = UI.button(meter_panel,"",Rect2(5,3,23,23),open_training)
 	training_button.name = "TrainingDummy"
-	training_button.tooltip_text = "Тренировочная арена · босс или три противника"
+	hover_hint.bind_text(training_button, "Тренировочная арена\nБосс или три противника")
 	training_button.draw.connect(draw_dummy)
-	meter_panel.tooltip_text = "Скорость за текущее окно боя, до 60с. Хил учитывает только восстановленное здоровье. Поглощение включает броню, щиты и снижение урона. Входящий урон — фактическая потеря HP."
+	hover_hint.bind_text(meter_panel, "Сводка за последние 60с\nЛечение учитывает только восстановленное здоровье. Поглощение включает броню, щиты и снижение урона. Входящий урон показывает потерю здоровья.")
 	meter_fills.resize(5)
 	meter_values.resize(5)
 	var row := 0
@@ -753,7 +754,7 @@ func update_meter(source: Combat = game) -> void:
 			share = pow(share,.68)
 		line.label.text = ("%s · %s" % ["Урон" if metric == source.Meter.DAMAGE else "Хил",C.SHORT[hero] if source.available(hero) else "—"])
 		line.value.text = meter_number(value)
-		line.value.tooltip_text = grouped_gold(roundi(value))+" / сек."
+		hover_hint.bind_text(line.value, grouped_gold(roundi(value))+" / сек.")
 		line.fill.size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
 
 	for line: Dictionary in meter_team_rows:
@@ -909,7 +910,7 @@ func paint_stage_progress(data: Dictionary) -> void:
 	if bonus > 0:
 		var route_percent := 100 if fighting else floori(float(killed)*100.0/goal)
 		stage_bonus_text.text = "%d%% · +%d%% зол." % [route_percent,bonus]
-		stage_bonus.tooltip_text = "Каждые 20% маршрута дают +5% к золоту за бой. Максимум +20% на текущем круге."
+		hover_hint.bind_text(stage_bonus, "Каждые 20% маршрута дают +5% к золоту за бой. Максимум +20% на текущем круге.")
 		stage_bar.tooltip_text += "\nНаграда за прогресс · +%d%% золота" % bonus
 		stage_bonus.show()
 	var wipe: float = marks[zone]
@@ -1272,7 +1273,7 @@ func close_auto_progress() -> void:
 
 func refresh_auto_button() -> void:
 	auto_button.set_pressed_no_signal(auto_progress.enabled)
-	auto_button.tooltip_text = "Авто-прогресс включён · журнал и управление" if auto_progress.enabled else "Авто-прогресс"
+	hover_hint.bind_text(auto_button, "Авто-прогресс включён · журнал и управление" if auto_progress.enabled else "Авто-прогресс")
 
 func refresh_auto_log() -> void:
 	if not is_instance_valid(auto_log):
@@ -1515,9 +1516,9 @@ func paint() -> void:
 	auto_button.disabled = data.starterPending
 	farm.disabled = data.starterPending or (data.abyss and not data.abyssActive)
 	farm.set_pressed_no_signal(data.farmLock)
-	farm.tooltip_text = "Автоповтор босса. По окончании печатей отряд возвращается на этап 9." if data.stage == 9 else "Фарм на текущем этапе без продвижения и лимита попытки."
+	hover_hint.bind_text(farm, "Автоповтор босса. По окончании печатей отряд возвращается на этап 9." if data.stage == 9 else "Фарм на текущем этапе без продвижения и лимита попытки.")
 	if farm.button_pressed:
-		farm.tooltip_text = "Зацикливание включено\n"+farm.tooltip_text
+		hover_hint.bind_text(farm, "Зацикливание включено\n"+farm.get_meta("hover_text"))
 	retry_card.visible = not data.abyss and data.retryZone >= 0
 	if retry_card.visible:
 		var remaining := ceili(data.retryRemaining)
@@ -1530,7 +1531,7 @@ func paint() -> void:
 	farm_stop.visible = data.abyss
 	if data.abyss:
 		farm.set_pressed_no_signal(false)
-		farm.tooltip_text = "Завершить забег и записать результат."
+		hover_hint.bind_text(farm, "Завершить забег и записать результат.")
 		summon.text = "Забег идёт" if data.abyssActive else "Начать забег"
 		summon.disabled = data.abyssActive
 	var cooldown_group := 0
