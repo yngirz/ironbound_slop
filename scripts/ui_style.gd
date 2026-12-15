@@ -432,7 +432,7 @@ static func safe(value: String) -> String:
 
 static func description(value: String, tint: Color) -> String:
 	var result := ""
-	var pattern := RegEx.create_from_string("[+−-]?[0-9]+(?:[.,][0-9]+)?%?")
+	var pattern := RegEx.create_from_string("[+−-]?[0-9]+(?:[.,][0-9]+)?(?:%|с(?![А-Яа-яЁё]))?")
 	var pos := 0
 	for number in pattern.search_all(value):
 		result += value.substr(pos,number.get_start()-pos) + colored(number.get_string(),tint)

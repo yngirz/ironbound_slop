@@ -11,7 +11,15 @@ const HERO_ART = preload("res://assets/hero_wardrobe.png")
 # Atlas order, with two adjacent costumes per hero.
 const ATLAS_HEROES := [C.ARCHER,C.NOON,C.LINA,C.SUCCUBUS,C.ASSASSIN,C.KLIN,C.KNIGHT,C.RUNEMAGE,C.SAMURAI,C.SWORDSMAN]
 const EXPANSION_ART = preload("res://assets/expansion_wardrobe.png")
+const TRIO_ART := [
+	[preload("res://assets/wardrobe_azriel.png")],
+	[preload("res://assets/wardrobe_etta.png")],
+	[preload("res://assets/wardrobe_aurelia_red.png"), preload("res://assets/wardrobe_aurelia_gold.png")]
+]
 const TITLES := {
+	19: ["Азраэль","Ритуальные ризы","Киберброня"],
+	20: ["Этта","Вишнёвый атлас","Белый фарфор"],
+	21: ["Аврелия","Бордовая королева","Златая леди"],
 	C.Expansion.WITCH: ["Мора","Ночная смена","Розовое заклятье"],
 	C.Expansion.GUIDE: ["Ива","Белая омела","Багряный обет"],
 	C.Expansion.ARCHIVIST: ["Веспа","Хранительница тайн","Лунная брошь"],
@@ -68,7 +76,16 @@ static func portrait(hero_id: int, index: int, base: Texture2D, wide := false) -
 	if index < 1 or index > 2 or not supports(hero_id):
 		return base
 	var crop := AtlasTexture.new()
-	if hero_id >= C.Expansion.FIRST:
+	if hero_id >= 19:
+		var art: Array = TRIO_ART[hero_id-19]
+		var paired := art.size() == 1
+		crop.atlas = art[0 if paired else index-1]
+		var width := crop.atlas.get_width() / (2 if paired else 1)
+		var inset := 6 if paired else 0
+		var w := width-2*inset
+		var x := width*(index-1) if paired else 0
+		crop.region = Rect2(x+inset,0,w,w if wide else crop.atlas.get_height())
+	elif hero_id >= C.Expansion.FIRST:
 		var tile := 2*(hero_id-C.Expansion.FIRST)+index-1
 		var side := EXPANSION_ART.get_width()/4
 		crop.atlas = EXPANSION_ART

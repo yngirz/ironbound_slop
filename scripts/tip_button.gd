@@ -42,7 +42,7 @@ func make_skill_tooltip() -> Control:
 	var body_height := maxi(25,layout.get_line_count()*(ceili(UI.body.get_height(15))+5))
 	var footer_y := BODY_Y+body_height+9
 	body.size.y = body_height+4
-	var footer := "ПАССИВНЫЙ НАВЫК" if skill_card.passive else "ПЕРЕЗАРЯДКА  ·  %s с" % str(skill_card.cooldown)
+	var footer := "ПАССИВНЫЙ НАВЫК" if skill_card.passive else "ПЕРЕЗАРЯДКА  ·  %sс" % str(skill_card.cooldown)
 	UI.strong(UI.label(frame,footer,Rect2(INSET,footer_y,WIDTH-INSET*2,21),13,UI.GOLD))
 	frame.custom_minimum_size = Vector2(WIDTH,footer_y+28)
 	frame.size = frame.custom_minimum_size

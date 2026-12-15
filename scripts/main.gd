@@ -141,6 +141,8 @@ var show_tab_alerts := true
 var autostart := false
 var pin_button: Button
 var meter_panel: Panel
+var training_button: Button
+var training: Control
 var meter_values: Array[Label] = []
 var meter_fills: Array[Panel] = []
 var meter_dodges: Label
@@ -221,13 +223,13 @@ func show_offline_summary(report: Dictionary) -> void:
 
 func hero_portrait(hero: int, costume := -1) -> Texture2D:
 	var base := icon(C.PORTRAITS[hero])
-	if hero==C.Expansion.MARTYR:
+	var selected_costume := Pages.Wardrobe.selected_costume(game.s,hero) if costume < 0 else costume
+	if hero==C.Expansion.MARTYR and selected_costume == 0:
 		var closeup=AtlasTexture.new()
 		closeup.atlas=base
 		closeup.region=Rect2(75,0,936,1248)
 		closeup.filter_clip=true
 		return closeup
-	var selected_costume := Pages.Wardrobe.selected_costume(game.s,hero) if costume < 0 else costume
 	return Pages.Wardrobe.portrait(hero,clampi(selected_costume,0,2),base)
 
 func hero_avatar(hero: int, costume := -1) -> AtlasTexture:
@@ -362,7 +364,7 @@ func construct() -> void:
 	pin_button.set_pressed_no_signal(pinned)
 	var meter_button := UI.button(arena,"",Rect2(581,74,27,26),toggle_meter)
 	meter_button.name = "BattleMeter"
-	meter_button.tooltip_text = "Сводка боя за последние 60 секунд"
+	meter_button.tooltip_text = "Сводка боя за последние 60с"
 	meter_button.add_theme_stylebox_override("normal",UI.box(Color("#471a2777"),Color("#a44a4d99")))
 	UI.picture(meter_button,icon("meter_icon"),Rect2(4,3,19,19))
 	build_meter()
@@ -629,10 +631,14 @@ func build_meter() -> void:
 	meter_panel = UI.plate(arena,Rect2(289,102,319,173),Color("#21111bef"),Color("#a8525e"))
 	meter_panel.name = "MeterPanel"
 	meter_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	meter_panel.tooltip_text = "Урон и эффективное лечение каждого героя за 60 секунд. Остальные показатели общие для отряда."
+	meter_panel.tooltip_text = "Урон и эффективное лечение каждого героя за 60с. Остальные показатели общие для отряда."
 	meter_panel.add_theme_stylebox_override("panel",UI.ornate_box(Color("#2a1720f8"),UI.GOLD))
-	UI.heading(meter_panel,"СВОДКА БОЯ · ДО 60 СЕК.",Rect2(9,1,300,21),14)
-	meter_panel.tooltip_text = "Скорость за текущее окно боя, до 60 секунд. Хил учитывает только восстановленное здоровье. Поглощение включает броню, щиты и снижение урона. Входящий урон — фактическая потеря HP."
+	UI.heading(meter_panel,"СВОДКА БОЯ · ДО 60с",Rect2(32,1,278,22),14)
+	training_button = UI.button(meter_panel,"",Rect2(5,3,23,23),open_training)
+	training_button.name = "TrainingDummy"
+	training_button.tooltip_text = "Тренировочная арена · босс или три противника"
+	training_button.draw.connect(draw_dummy)
+	meter_panel.tooltip_text = "Скорость за текущее окно боя, до 60с. Хил учитывает только восстановленное здоровье. Поглощение включает броню, щиты и снижение урона. Входящий урон — фактическая потеря HP."
 	meter_fills.resize(5)
 	meter_values.resize(5)
 	var row := 0
@@ -673,57 +679,91 @@ func meter_number(value: float) -> String:
 			return ("%.1f" % (value/unit[0])).replace(".",",")+unit[1]
 	return (("%.2f" if value > 0.0 and value < 1.0 else "%.1f") % value).replace(".",",")
 
-func update_meter() -> void:
+func draw_dummy() -> void:
+	var b := training_button
+	var gold := Color("#ffe4a3") if b.is_hovered() else Color("#dcaa63")
+	b.draw_rect(Rect2(10,4,3,17),Color("#935431"))
+	b.draw_rect(Rect2(4,9,15,2),gold)
+	b.draw_rect(Rect2(8,3,7,5),gold)
+	b.draw_rect(Rect2(9,5,5,1),Color("#56252a"))
+	b.draw_rect(Rect2(7,9,9,8),Color("#ab6736"))
+	b.draw_circle(Vector2(11.5,13),4.5,gold)
+	b.draw_circle(Vector2(11.5,13),3.3,Color("#a61326"))
+	b.draw_circle(Vector2(11.5,13),1.6,Color("#fff6db"))
+
+func open_training() -> void:
+	if training != null or game.s.starterPending or game.s.campRemaining > 0:
+		return
+	close_hero_inbox(true)
+	inbox_button.hide()
+	training = preload("res://scripts/training.gd").new()
+	UI.put(self,training,popup_area())
+	battle.hide()
+	training_button.hide()
+	training.setup(self)
+
+func close_training() -> void:
+	meter_panel.reparent(arena,false)
+	meter_panel.position = Vector2(289,102)
+	training_button.show()
+	meter_panel.show()
+	paint_hero_inbox()
+	training.queue_free()
+	training = null
+	battle.show()
+	update_meter()
+
+func update_meter(source: Combat = game) -> void:
 	if not is_instance_valid(meter_panel) or not meter_panel.visible:
 		return
-	var values := game.meter.rates(game.meter_time)
+	var values := source.meter.rates(source.meter_time)
 	var support_peak := 0.0
-	for metric: int in [game.Meter.TAKEN,game.Meter.HEALING,game.Meter.ABSORBED,game.Meter.DODGED]:
+	for metric: int in [source.Meter.TAKEN,source.Meter.HEALING,source.Meter.ABSORBED,source.Meter.DODGED]:
 		support_peak = maxf(support_peak,values[metric])
-	var outgoing_scale := meter_scale(values[game.Meter.DAMAGE])
+	var outgoing_scale := meter_scale(values[source.Meter.DAMAGE])
 	var support_scale := meter_scale(support_peak)
-	meter_dodges.text = "Уклонения · %d" % game.meter.dodge_count(game.meter_time)
+	meter_dodges.text = "Уклонения · %d" % source.meter.dodge_count(source.meter_time)
 	for metric in range(values.size()):
 		var value: float = values[metric]
-		var scale := outgoing_scale if metric == game.Meter.DAMAGE else support_scale
+		var scale := outgoing_scale if metric == source.Meter.DAMAGE else support_scale
 		var share := clampf(value/scale,0.0,1.0)
-		if metric != game.Meter.DAMAGE:
+		if metric != source.Meter.DAMAGE:
 			share = pow(share,.68)
 		meter_values[metric].text = meter_number(value)
 		meter_fills[metric].size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
 	var row := 0
 	for line: Dictionary in hero_meter_rows:
-		var hero: int = game.s.partySlots[line.slot]
+		var hero: int = source.s.partySlots[line.slot]
 		var metric: int = line.metric
-		var value := game.meter.hero_rate(game.meter_time,hero,metric) if game.available(hero) else 0.0
-		var shown := game.available(hero) and (metric != game.Meter.HEALING or value > 0.0 or C.has_role(hero,"support"))
+		var value := source.meter.hero_rate(source.meter_time,hero,metric) if source.available(hero) else 0.0
+		var shown := source.available(hero) and (metric != source.Meter.HEALING or value > 0.0 or C.has_role(hero,"support"))
 		for key in ["label","track","fill","value"]:
 			line[key].visible = shown
 		if not shown:
 			continue
-		var y := 23+row*16
+		var y := 27+row*16
 		line.label.position.y = y
 		line.track.position.y = y+5
 		line.fill.position.y = y+5
 		line.value.position.y = y
 		row += 1
-		var scale := outgoing_scale if metric == game.Meter.DAMAGE else support_scale
+		var scale := outgoing_scale if metric == source.Meter.DAMAGE else support_scale
 		var share := clampf(value/scale,0.0,1.0)
-		if metric == game.Meter.HEALING:
+		if metric == source.Meter.HEALING:
 			share = pow(share,.68)
-		line.label.text = ("%s · %s" % ["Урон" if metric == game.Meter.DAMAGE else "Хил",C.SHORT[hero] if game.available(hero) else "—"])
+		line.label.text = ("%s · %s" % ["Урон" if metric == source.Meter.DAMAGE else "Хил",C.SHORT[hero] if source.available(hero) else "—"])
 		line.value.text = meter_number(value)
 		line.value.tooltip_text = grouped_gold(roundi(value))+" / сек."
 		line.fill.size.x = maxf(2.0,83*share) if value > 0.0 else 0.0
 
 	for line: Dictionary in meter_team_rows:
-		var y := 23+row*16
+		var y := 27+row*16
 		line.label.position.y = y
 		line.track.position.y = y+5
 		line.fill.position.y = y+5
 		line.value.position.y = y
 		row += 1
-	meter_panel.size.y = 29+row*16
+	meter_panel.size.y = 31+row*16
 
 static func meter_scale(value: float) -> float:
 	var target := maxf(.1,value*1.22)
@@ -1254,6 +1294,11 @@ func stop_auto_progress(reason := "Управление передано игр�
 	refresh_auto_button()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if training != null:
+		if event.is_action_pressed("ui_cancel"):
+			close_training()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(auto_popup) and event.is_action_pressed("ui_cancel"):
 		close_auto_progress()
 		get_viewport().set_input_as_handled()
@@ -1361,6 +1406,8 @@ func update_bot_hint() -> void:
 	bot_hint.show()
 
 func _process(delta: float) -> void:
+	if training != null:
+		return
 	update_bot_hint()
 	update_summon_hint(delta)
 	synergy_hint.visible = get_window().has_focus() and synergy_badge.is_visible_in_tree() and get_viewport().gui_get_hovered_control() == synergy_badge
@@ -1441,7 +1488,7 @@ func paint() -> void:
 	elif data.abyss:
 		enemy.text = C.BOSSES[data.enemy.species] if data.enemy != null else ("Следующий босс…" if data.abyssActive else "Забег завершён")
 	elif data.rest > 0:
-		enemy.text = "Отдых · %d с" % ceili(data.rest)
+		enemy.text = "Отдых · %dс" % ceili(data.rest)
 	elif data.done:
 		enemy.text = "ПОБЕДА"
 	elif data.enemy == null:

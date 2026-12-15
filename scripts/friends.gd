@@ -171,7 +171,7 @@ func record_label(records: Dictionary, difficulty: String) -> String:
 	if record.is_empty():
 		return "—"
 	var zone := clampi(int(record.zone),0,C.BOSSES.size()-1)
-	return "%s · %.1f с" % [C.BOSSES[zone],record.time]
+	return "%s · %.1fс" % [C.BOSSES[zone],record.time]
 
 func snapshot() -> Dictionary:
 	var party := []

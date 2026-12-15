@@ -50,7 +50,7 @@ const HERO_BIOS = [
 	"Боец ближнего боя. Уклоняется от ударов, заходит врагам за спину и ранит до двух целей круговым ударом.",
 	"Танк с плетью. Подтягивает стрелков и переманивает одного обычного врага на сторону отряда.",
 	"Маг поддержки. Отмечает врагов для усиленных ударов и лечения при попадании, а раненых союзников защищает щитом.",
-	"Ткачиха жизни. Связывает отряд и делит входящий урон между живыми героями. «Тихое плетение» каждые 2,6 сек. лечит каждого живого героя на 0,6% максимального HP Лины.",
+	"Ткачиха жизни. Связывает отряд и делит входящий урон между живыми героями. «Тихое плетение» каждые 2,6с лечит каждого живого героя на 0,6% максимального HP Лины.",
 	"Белый бастион. Голубое поле принимает урон перед корпусом. Клин чинит собственное поле и превращает поглощённый урон в усиленную атаку.",
 	"Лучница дальнего боя. Пробивает броню, пускает веер стрел по трём врагам и сковывает приоритетную цель.",
 	"Боец с двуручным мечом. Рассекает группу врагов, усиливает Приговор по раненым целям и снижает входящий урон в стойке.",
@@ -304,7 +304,7 @@ func draw_pets() -> void:
 			0: text = "%d / 300" % int(game.s.petMobKills)
 			1:
 				var best: float = game.pet_best_boss_time()
-				text = "Рекорд: %.1f сек. / 30 сек." % best if best > 0.0 else "Рекорда пока нет · цель < 30 сек."
+				text = "Рекорд: %.1fс / 30с" % best if best > 0.0 else "Рекорда пока нет · цель < 30с"
 			Progression.FINEK: text = "Нун ещё не открыта"
 			_: text = "Боссы: %d / 10" % game.pet_campaign_clears()
 		var track_text := UI.strong(UI.label(progress,"Испытание выполнено" if unlocked else text,Rect2(4,0,370,22),14,Color("#fff6d1"),HORIZONTAL_ALIGNMENT_CENTER))
@@ -441,7 +441,7 @@ func tile(item: Variant, hero: int, index: int, area: Rect2, action: Callable, f
 	return button
 
 func framed_portrait(hero: int) -> Texture2D:
-	if hero < C.Expansion.FIRST or hero >= 19:
+	if hero < C.Expansion.FIRST or (hero >= 19 and Wardrobe.selected_costume(game.s,hero) == 0):
 		return app.hero_portrait(hero)
 	var outfit := Wardrobe.selected_costume(game.s,hero)
 	if outfit > 0:
@@ -619,7 +619,7 @@ func draw_advanced(hero: int) -> void:
 		rows.append_array([["Уклонение",stat_value("dodge",stats.dodge),C.COLORS.dodge],
 			["Бонус «Уворота»","+"+stat_value("dodge",game.assassin_dodge_bonus()),C.COLORS.dodge],
 			["Шаг сквозь тень · удар","%.1f" % (stats.damage*2.35),C.COLORS.damage],
-			["Время в тылу","%.2f с" % (4+.35*talents[5]),C.COLORS.dodge],
+			["Время в тылу","%.2fс" % (4+.35*talents[5]),C.COLORS.dodge],
 			["Круговой удар · цель 1","%.1f" % (stats.damage*1.45*(1+.12*talents[6])),C.COLORS.damage],
 			["Круговой удар · цель 2","%.1f" % (stats.damage*1.05*(1+.12*talents[6])),C.COLORS.damage],
 			["Сокращение КД","%d%%" % (4*talents[4]),C.COLORS.speed]])
@@ -631,23 +631,23 @@ func draw_advanced(hero: int) -> void:
 			["Сокращение КД","%d%%" % (4*talents[4]),C.COLORS.speed]])
 	elif hero == C.LINA:
 		var talents: Array = game.s.linaSkills
-		rows.append_array([["Время общей нити","%.1f с" % game.lina_link_duration(),C.COLORS.health],
+		rows.append_array([["Время общей нити","%.1fс" % game.lina_link_duration(),C.COLORS.health],
 			["Доля стежка","%d%%" % (35+4*talents[3]),C.COLORS.health],
-			["Пассивное исцеление","%.1f / 2,6 с" % (stats.health*.006*(1+.15*talents[5])),C.COLORS.health]])
+			["Пассивное исцеление","%.1f / 2,6с" % (stats.health*.006*(1+.15*talents[5])),C.COLORS.health]])
 	elif hero == C.KLIN:
 		var talents: Array = game.s.klinSkills
 		rows.append_array([["Ёмкость поля","%.0f" % game.klin_shield_max(),C.HERO_COLORS[hero]],
 			["Восстановление поля","%d%%" % (48+4*talents[3]),C.COLORS.armor],
-			["Защита корпуса","%.1f с" % (2.4+.3*talents[6]),C.COLORS.armor]])
+			["Защита корпуса","%.1fс" % (2.4+.3*talents[6]),C.COLORS.armor]])
 	elif hero == C.ARCHER:
 		var talents: Array = game.s.archerSkills
 		rows.append_array([["Сквозная стрела","%.1f" % (stats.damage*2.25*(1+.12*talents[3])),C.COLORS.damage],
-			["Сковывание моба","%.2f с" % (2.1+.15*talents[6]),C.COLORS.speed],
+			["Сковывание моба","%.2fс" % (2.1+.15*talents[6]),C.COLORS.speed],
 			["Сокращение КД","%d%%" % (4*talents[4]),C.COLORS.speed]])
 	elif hero == C.SWORDSMAN:
 		var talents: Array = game.s.swordsmanSkills
 		rows.append_array([["Приговор · добивание","%.1f" % (stats.damage*3.60*(1+.12*talents[5])),C.COLORS.damage],
-			["Стальная стойка","−%d%% · %.1f с" % [34+3*talents[6],4.0+.3*talents[7]],C.COLORS.armor],
+			["Стальная стойка","−%d%% · %.1fс" % [34+3*talents[6],4.0+.3*talents[7]],C.COLORS.armor],
 			["Сокращение КД","%d%%" % (4*talents[4]),C.COLORS.speed]])
 	elif hero == C.SAMURAI:
 		var talents: Array = game.s.samuraiSkills
@@ -1927,7 +1927,7 @@ func open_hero_info(hero: int) -> void:
 		card.name = "HeroInfoSkill%d" % slot
 		UI.picture(card,app.icon(ability[2]),Rect2(10,9,33,33))
 		UI.strong(UI.label(card,ability[0],Rect2(53,8,184,34),16,UI.TEXT))
-		UI.label(card,"Пассивный" if index in C.PASSIVE_SKILLS else "Откат %d с" % C.COOLDOWNS[index],Rect2(228,8,70,34),13,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.label(card,"Пассивный" if index in C.PASSIVE_SKILLS else "Откат %dс" % C.COOLDOWNS[index],Rect2(228,8,70,34),13,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 		var description := UI.text(card,UI.description(ability[1],C.COLORS[ability[3]]),Rect2(11,43,287,77),14)
 		description.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 		description.scroll_active = true

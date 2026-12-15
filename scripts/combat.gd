@@ -7,6 +7,7 @@ const KnightAnimation = preload("res://scripts/knight_animation.gd")
 const BattleDialogue = preload("res://scripts/battle_dialogue.gd")
 const ExpansionCombat = preload("res://scripts/expansion_combat.gd")
 const N = C.Expansion
+var training_targets := 0
 var meter := Meter.new()
 var playtest := Playtest.new()
 var fight_reports := FightReports.new()
@@ -143,7 +144,8 @@ func tick(delta: float) -> void:
 	if s.enemy != null and fight_reports.fight.is_empty():
 		begin_fight_report(true)
 	s.time += delta
-	advance_profile(delta)
+	if not training_targets:
+		advance_profile(delta)
 	if not offline:
 		s.activeTime += delta
 		dialogue.tick(delta,living_party(),s.enemy == null and s.rest <= 0.0)
@@ -814,7 +816,7 @@ func cast_new_skill(index: int, hero: int) -> bool:
 			x = enemy_x(target)
 			fight_reports.add(C.HERO_IDS[C.SUCCUBUS],"charms",1)
 			new_action_fx(hero,index,x)
-			return finish_hits([target])
+			return false if training_targets else finish_hits([target])
 		14:
 			if not charmed.is_empty():
 				charmed.buff = 5.0
@@ -1158,9 +1160,27 @@ static func route_gold_percent(kills: int, goal: int) -> int:
 func hero_move_speed(hero: int) -> float:
 	return HERO_MOVE_SPEEDS[hero]*movement_multiplier()
 
+static func training_copy(state: Dictionary, targets: int):
+	assert(targets in [1,3])
+	var sim = load("res://scripts/combat.gd").new()
+	sim.training_targets = targets
+	sim.s = state.duplicate(true)
+	sim.clear_encounter()
+	sim.cancel_recovery_retry()
+	sim.s.paused = false
+	sim.s.done = false
+	sim.s.rest = 0.0
+	sim.s.campRemaining = 0.0
+	sim.s.abyssActive = sim.s.abyss
+	for index in sim.skill_ready_counts.size():
+		sim.cooldown_bank(index)[sim.cooldown_slot(index)] = 0.0
+	sim.restore_party()
+	sim.spawn_enemy()
+	return sim
+
 func spawn_enemy() -> void:
 	var final_stage: bool = s.stage == 9 and not s.abyss
-	if final_stage:
+	if final_stage and not training_targets:
 		if offline_farm or s.done or (s.enemy != null and s.enemy.b and s.enemy.get("species",9) == 9):
 			return
 		if not s.attempt:
@@ -1190,6 +1210,10 @@ func spawn_enemy() -> void:
 	var elite_pack := not boss and stage >= 2 and rng.randf() < (.24 if s.hardcore else .17)
 	if elite_pack:
 		count = C.MAX_PACK_SIZE
+	if training_targets:
+		count = training_targets
+		boss = count == 1
+		elite_pack = false
 	s.encounterSize = count
 	s.enemies.clear()
 	s.heroX.fill(-1.0)
@@ -1276,7 +1300,7 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 		if hunt_mark.get("target",-1) == target.ordinal and hunt_mark.wait <= 0:
 			hunt_mark.wait = .6
 			amount *= 1+hunt_mark.bonus
-		var effective := minf(target.hp,amount)
+		var effective := amount if training_targets else minf(target.hp,amount)
 		expansion.trio.record(self,target,effective)
 		track_metric(Meter.DAMAGE,effective,source)
 		fight_reports.add(C.HERO_IDS[source],"damage_dealt",effective)
@@ -1293,6 +1317,8 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 			credit_heal(source,minf(effective*blood_mark.bonus,maximum*.03),maximum,C.RUNEMAGE)
 	var health: float = target.hp
 	target.hp -= amount
+	if training_targets and target.hp <= 0:
+		target.hp = target.max
 	target.hurt = .17
 	if source == C.SAMURAI and apply_bleed and target.hp > 0:
 		if not offline:
@@ -1306,7 +1332,7 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 		target.bleed_power = stats(C.SAMURAI).damage*.07*(1+.10*talents[6])
 	if not offline and amount > 0 and target.has("ordinal"):
 		present({"kind":"enemy_hit","enemy":target,"from":source,"health":health,
-			"damage":minf(health,amount),"fatal":target.hp <= 0,"magic":magic,"piercing":pierce,
+			"damage":amount if training_targets else minf(health,amount),"fatal":target.hp <= 0,"magic":magic,"piercing":pierce,
 			"heavy":amount >= target.max*.15,"bleed":source == C.SAMURAI and not apply_bleed,"attack":knight_attack_kind if source == C.KNIGHT else s.gunnerKind})
 	return target.hp <= 0
 
@@ -1636,6 +1662,9 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 	track_metric(Meter.TAKEN,actual_loss)
 	fight_reports.add(hero_id,"damage_taken",actual_loss)
 	fight_reports.observe(hero_id,s[key],maximum)
+	# Refresh without crediting healing or triggering death rewards.
+	if training_targets and s[key] <= 0:
+		s[key] = maximum
 	if before > 0 and s[key] == 0:
 		trio.death(self,hero)
 		if not offline:
