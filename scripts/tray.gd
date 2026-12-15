@@ -103,7 +103,7 @@ func update_render_budget() -> void:
 	var window: Window = app.get_window()
 	var covered := not window.has_focus() and visibility_pid > 0 and FileAccess.file_exists(visibility_path) and FileAccess.get_file_as_string(visibility_path) == "covered"
 	var suspend := in_tray or window.mode == Window.MODE_MINIMIZED or covered
-	Engine.max_fps = 12 if suspend else (60 if window.has_focus() else 30)
+	Engine.max_fps = 12 if suspend else 60
 	if suspend == rendering_suspended:
 		return
 	rendering_suspended = suspend

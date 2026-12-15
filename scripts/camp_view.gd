@@ -23,13 +23,19 @@ var jobs: Array[Label] = []
 var members: Array[int] = []
 var spots: Array[float] = []
 var art: Node2D
+var backdrop: TextureRect
+var strip_mode := false
+var strip_info: Button
+var footer: Panel
+var standard: Array[Control] = []
 var leave_dialog: ColorRect
 
 func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	UI.plate(self,Rect2(Vector2.ZERO,size),Color("#1a131d"),UI.GOLD)
+	standard.append(UI.plate(self,Rect2(0,0,616,398),Color("#1a131d"),UI.GOLD))
 	var background := UI.picture(self,SCENE,Rect2(2,2,612,312),TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	backdrop = background
 	background.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	art = Node2D.new()
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -41,7 +47,7 @@ func _ready() -> void:
 	for slot in range(3):
 		names.append(UI.strong(UI.label(self,"",Rect2(0,269,148,19),15,REST_TINT,HORIZONTAL_ALIGNMENT_CENTER)))
 		jobs.append(UI.label(self,"",Rect2(0,288,148,18),13,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
-	var footer := UI.plate(self,Rect2(10,315,596,74),Color("#251927"),Color("#96684b"),1)
+	footer = UI.plate(self,Rect2(10,315,596,74),Color("#251927"),Color("#96684b"),1)
 	UI.strong(UI.label(footer,"+%d%% урона   ·   +20%% золота за бой   ·   2 ч" % app.game.camp_damage_percent(),Rect2(13,6,395,21),15,REST_TINT))
 	timer = UI.label(footer,"",Rect2(13,46,395,20),14,UI.TEXT)
 	progress = ProgressBar.new()
@@ -53,6 +59,36 @@ func _ready() -> void:
 	var leave := UI.button(footer,"Свернуть лагерь",Rect2(416,20,167,35),confirm_leave,15)
 	leave.name = "LeaveCamp"
 	leave.tooltip_text = "Вернуться сейчас. Бонус выдаётся после полного отдыха."
+
+	standard.append(heading)
+	standard.append(footer)
+	strip_info = UI.button(self,"",Rect2(490,64,197,35),confirm_leave,14)
+	strip_info.add_theme_stylebox_override("normal",UI.ornate_box(UI.INK,UI.GOLD))
+	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip_info.hide()
+
+func set_strip(enabled: bool) -> void:
+	close_leave_dialog()
+	strip_mode = enabled
+	position = Vector2.ZERO if enabled else Vector2(2,44)
+	size = Vector2(706,244) if enabled else Vector2(616,398)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if enabled else Control.MOUSE_FILTER_STOP
+	for part in standard:
+		part.visible = not enabled
+	for i in names.size():
+		names[i].visible = not enabled and i < members.size()
+		jobs[i].visible = names[i].visible
+	strip_info.visible = enabled
+	progress.reparent(strip_info if enabled else footer,false)
+	progress.position = Vector2(5,30) if enabled else Vector2(13,31)
+	progress.size = Vector2(187,5) if enabled else Vector2(390,10)
+	art.position = Vector2(2,-40) if enabled else Vector2.ZERO
+	backdrop.position = Vector2(4,-38) if enabled else Vector2(2,2)
+	backdrop.material = null
+	if enabled:
+		var mist := ShaderMaterial.new()
+		mist.shader = preload("res://shaders/camp_edges.gdshader")
+		backdrop.material = mist
 
 func confirm_leave() -> void:
 	if is_instance_valid(leave_dialog) or app.game.s.campRemaining <= 0.0:
@@ -106,6 +142,8 @@ func refresh() -> void:
 	var remaining := ceili(game.s.campRemaining)
 	timer.text = "%02d:%02d до возвращения" % [remaining/60,remaining%60]
 	progress.value = game.CAMP_REST_SECONDS-game.s.campRemaining
+	if strip_mode:
+		strip_info.text = "Привал · %02d:%02d  ×" % [remaining/60,remaining%60]
 	var next: Array[int] = []
 	for hero: int in game.s.partySlots:
 		if game.available(hero):
@@ -114,9 +152,9 @@ func refresh() -> void:
 		members = next
 		spots.assign([[184.0],[171.0,449.0],[96.0,486.0,230.0]][mini(2,maxi(0,members.size()-1))])
 		for slot in range(names.size()):
-			names[slot].visible = slot < members.size()
+			names[slot].visible = not strip_mode and slot < members.size()
 			jobs[slot].visible = names[slot].visible
-			if names[slot].visible:
+			if slot < members.size():
 				var label_x := spots[slot]-74
 				names[slot].position.x = label_x
 				jobs[slot].position.x = label_x

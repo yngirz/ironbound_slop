@@ -8,7 +8,6 @@ var app
 var bar: Panel
 var menu: Button
 var gear: Button
-const IDLE_ALPHA := .56
 var coins: Label
 var pause_button: Button
 var dragging := false
@@ -46,19 +45,17 @@ func setup(owner_app) -> void:
 	UI.put(self,handle,Rect2(4,44,WIDTH-8,HEIGHT-44))
 	handle.mouse_default_cursor_shape = Control.CURSOR_HSIZE
 	handle.gui_input.connect(drag_input)
-	menu = UI.button(self,"Меню",Rect2(561,HEIGHT-60,86,38),app.toggle_compact,16)
+	menu = UI.button(self,"Меню",Rect2(574,HEIGHT-55,77,33),app.toggle_compact,15)
 	menu.add_theme_stylebox_override("normal",UI.ornate_box(UI.WINE,UI.GOLD))
-	gear = UI.button(self,"",Rect2(651,HEIGHT-60,38,38),func(): app.switch_page(7))
+	gear = UI.button(self,"",Rect2(655,HEIGHT-55,33,33),func(): app.switch_page(7))
 	gear.add_theme_stylebox_override("normal",UI.ornate_box(UI.INK,UI.GOLD))
 	gear.name = "StripSettings"
-	menu.modulate.a = IDLE_ALPHA
-	gear.modulate.a = IDLE_ALPHA
 	gear.draw.connect(func():
 		var ink := Color("#fff1ac") if gear.is_hovered() else UI.GOLD
 		for i in 8:
 			var dir := Vector2.from_angle(i*PI/4)
-			gear.draw_line(Vector2(19,19)+dir*7,Vector2(19,19)+dir*11,ink,4,true)
-		gear.draw_circle(Vector2(19,19),6.5,ink,false,4,true))
+			gear.draw_line(gear.size*.5+dir*7,gear.size*.5+dir*11,ink,4,true)
+		gear.draw_circle(gear.size*.5,6.5,ink,false,4,true))
 	hide()
 
 func drag_input(event: InputEvent) -> void:

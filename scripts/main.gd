@@ -104,6 +104,8 @@ var summon_hint: Panel
 var summon_hint_text: Label
 var summon_hover_time := 0.0
 var farm: Button
+var portal: Button
+var portal_title: Label
 var farm_icon: Control
 var farm_stop: Label
 var retry_card: Panel
@@ -529,6 +531,21 @@ func construct() -> void:
 	add_child(interface_fx)
 	build_hero_inbox()
 	strip.setup(self)
+	portal = UI.button(arena,"",Rect2(536,127,72,98),use_portal)
+	portal.name = "FrontierPortal"
+	for state in ["normal","hover","pressed","focus"]:
+		portal.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	var vortex := ColorRect.new()
+	vortex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var portal_fx := ShaderMaterial.new()
+	portal_fx.shader = preload("res://shaders/frontier.gdshader")
+	vortex.material = portal_fx
+	UI.put(portal,vortex,Rect2(-14,0,100,108))
+	portal_title = UI.strong(UI.label(portal,"",Rect2(-97,-18,172,20),14,Color("#ffe1ac"),HORIZONTAL_ALIGNMENT_RIGHT))
+	portal_title.add_theme_color_override("font_outline_color",Color("#250614"))
+	portal_title.add_theme_constant_override("outline_size",5)
+	portal.mouse_entered.connect(func(): vortex.modulate = Color(1.3,1.3,1.3))
+	portal.mouse_exited.connect(func(): vortex.modulate = Color.WHITE)
 	add_child(strip)
 	var window := get_window()
 	window.borderless = true
@@ -1041,12 +1058,28 @@ func expand_battle() -> void:
 	expanded_battle = true
 	reflow()
 
+func portal_available() -> bool:
+	var s: Dictionary = game.s
+	return training == null and not s.starterPending and not s.abyss and s.campRemaining <= 0 and s.stage < s.frontier
+
+func use_portal() -> void:
+	if portal_available() and game.travel_from_map(game.s.frontier):
+		pages.viewed = game.s.stage
+		commit()
+
 func sync_strip(top: int) -> void:
-	var use_strip: bool = taskbar_mode and not expanded_battle and game.s.campRemaining <= 0
+	var use_strip: bool = taskbar_mode and not expanded_battle
 	strip.position = Vector2(0,top)
 	strip.visible = use_strip
 	arena.visible = not use_strip
 	if battle.taskbar_mode != use_strip:
+		var controls: Control = strip if use_strip else arena
+		for node: Control in [farm,portal,camp_view]:
+			node.reparent(controls,false)
+		farm.scale = Vector2.ONE*(.77 if use_strip else 1.0)
+		farm.position = Vector2(536,189) if use_strip else Vector2(568,396)
+		portal.position = Vector2(602,79) if use_strip else Vector2(536,127)
+		camp_view.set_strip(use_strip)
 		battle.moving_view = true
 		battle.taskbar_mode = use_strip
 		battle.clip_contents = not use_strip
@@ -1602,8 +1635,10 @@ func _process(delta: float) -> void:
 		save_now()
 
 func paint() -> void:
-	if taskbar_mode and strip.visible != (not expanded_battle and game.s.campRemaining <= 0):
-		reflow()
+	portal.visible = portal_available()
+	if portal.visible:
+		portal_title.text = C.ZONES[game.s.frontier]
+	farm.visible = game.s.campRemaining <= 0
 	var data: Dictionary = game.s
 	camp_view.refresh()
 	battle.visible = data.campRemaining <= 0.0

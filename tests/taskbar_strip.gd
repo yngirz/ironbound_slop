@@ -61,7 +61,11 @@ func run() -> void:
 	app.game.s.campRemaining = 50
 	app.paint()
 	await process_frame
-	check(app.camp_view.is_visible_in_tree(),"Camp is accessible")
+	check(app.camp_view.is_visible_in_tree() and app.strip.visible and app.camp_view.strip_info.is_visible_in_tree(),"Camp stays in strip")
+	check(not app.farm.visible and not app.portal.visible,"Hide combat actions while resting")
+	app.camp_view.strip_info.pressed.emit()
+	check(app.camp_view.leave_dialog.visible,"Confirm leaving strip camp")
+	app.camp_view.close_leave_dialog()
 	app.game.s.campRemaining = 0
 	app.paint()
 	await process_frame
@@ -70,6 +74,16 @@ func run() -> void:
 	app.expand_battle()
 	check(app.arena.visible and battle.get_parent() == app.arena,"Full battle")
 	check(app.game.encounter_serial == serial and app.battle == battle,"Preserve combat")
+	app.game.s.frontier = 3
+	app.paint()
+	check(app.portal.is_visible_in_tree() and app.portal.get_parent() == app.arena,"Portal in full battle")
+	app.expanded_battle = false
+	app.reflow()
+	check(app.portal.get_parent() == app.strip and app.farm.get_parent() == app.strip,"Strip controls")
+	app.farm.pressed.emit()
+	check(app.game.s.farmLock,"Repeat from strip")
+	app.portal.pressed.emit()
+	check(app.game.s.stage == 3 and not app.game.s.farmLock and not app.portal.visible,"Travel to frontier once")
 	app.queue_free()
 	await process_frame
 	print("Taskbar failures: ",failures)
