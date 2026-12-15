@@ -30,21 +30,30 @@ static func casting(c, boss: bool, species: int) -> Texture2D:
 static func statue(c,fx,x,boss,species,remaining,rupture=-1.0):
 	var tex=casting(c,boss,species)
 	var dim=tex.get_size()*minf(57./tex.get_height(),68./tex.get_width())
-	var base=Vector2(clampf(x+41,44,281),91)
+	var base=Vector2(clampf(x+27,44,288),89)
 	var center=base-Vector2(0,dim.y*.5)
 	var progress=clampf(1-remaining*.2,0,1)
 	var a=smoothstep(0,.27,5-remaining)
 	if rupture<0:
-		var rise=Vector2(0,13*(1-a))
+		var impact=5-remaining-.36
+		var drop=clampf(1+impact/.36,0,1)
+		var dy=-112*(1-drop*drop)
+		if impact>=0 and impact<.54:
+			var u=impact/.54
+			dy=4*cos(impact*77)*pow(1-u,3)
+			ground_hit(c,fx,base+Vector2(0,6),u,47)
+		base.y+=dy
+		center.y+=dy
+		if impact<0:fx.plume(c,center,Vector2(0,-69),17,Color(HONEY,a*.8))
 		fx.glow(c,center,Vector2(85,77),HONEY,a*(.48+.38*progress))
 		for k in 3:
 			var width=dim.x*.45+5-k*2
 			c.draw_rect(Rect2(base.x-width,base.y+5-k*3,width*2,3),BRONZE)
 			c.draw_line(base+Vector2(-width,5-k*3),base+Vector2(width,5-k*3),WHITE,1)
-		c.draw_texture_rect(tex,Rect2(center+rise-dim*.5,dim),false,Color(1,1,1,a))
+		c.draw_texture_rect(tex,Rect2(center-dim*.5,dim),false,Color(1,1,1,a))
 		var y=dim.y*fposmod(remaining*.72,1)
 		var strip=Rect2(0,y,dim.x,minf(3,dim.y-y))
-		c.draw_texture_rect_region(tex,Rect2(center+rise-dim*.5+strip.position,strip.size),Rect2(strip.position*tex.get_size()/dim,strip.size*tex.get_size()/dim),Color(2,2,2,.8*a))
+		c.draw_texture_rect_region(tex,Rect2(center-dim*.5+strip.position,strip.size),Rect2(strip.position*tex.get_size()/dim,strip.size*tex.get_size()/dim),Color(2,2,2,.8*a))
 		for i in range(1+int(9*progress)):
 			var q=center+Vector2(sin(i*13.4)*dim.x*.23,cos(i*2.7)*dim.y*.3)
 			var crack=PackedVector2Array([q-Vector2(2,6),q,q+Vector2(4,1),q+Vector2(2,6)])
@@ -75,31 +84,52 @@ static func sparks(c,fx,p,t,count):
 		c.draw_line(q,q-(v+Vector2(0,180*t))*.066,Color(WHITE,1-t),1,true)
 		fx.glow(c,q,Vector2(8,7),HONEY,1-t)
 
-static func blade(c,fx,p,age):
-	var t=clampf(age/.26,0,1)
-	var after=maxf(0,(age-.26)/.40)
-	var tip=p-Vector2(0,106*(1-t*t))
-	var a=1-smoothstep(.45,1,after)
-	var grip=tip-Vector2(0,45)
-	fx.plume(c,tip,Vector2(0,-92),9,Color(HONEY,a*.85))
+static func ground_hit(c,fx,p,t,radius):
+	var fade=1-smoothstep(.15,1,t)
+	fx.glow(c,p,Vector2(radius*2,30),HONEY,fade)
 	for side in [-1,1]:
-		var edge=grip+Vector2(side*4,4)
-		var bevel=grip+Vector2(side*3,34)
-		c.draw_colored_polygon(PackedVector2Array([tip,grip,edge,bevel]),Color(WHITE if side<0 else HONEY,a))
-		c.draw_line(edge,bevel,Color(WHITE,a),1,true)
-		var wing=grip+Vector2(side*12,-6)
-		c.draw_line(grip,wing,Color(BRONZE,a),4,true)
-		c.draw_line(grip,wing,Color(WHITE,a),1.6,true)
-		c.draw_line(wing,wing+Vector2(-side*4,7),Color(HONEY,a),1.4,true)
-	c.draw_line(grip,grip-Vector2(0,14),Color(HONEY,a),3,true)
-	c.draw_circle(grip,4,Color(WHITE,a))
-	c.draw_circle(grip,2.4,Color("#d33119",a))
+		var edge=p+Vector2(side*radius*sqrt(t),0)
+		fx.plume(c,edge,(p-edge)*.74,4,Color(WHITE,fade))
+		for j in 6:
+			var q=p+Vector2(side*(12+j*5)*t,-(36+j*6)*t+78*t*t)
+			c.draw_rect(Rect2(q,Vector2(3,2)),Color(BRONZE,fade))
+	sparks(c,fx,p,t,12)
+
+static func blade(c,fx,p,age,fade=1.0):
+	var t=clampf(age/.26,0,1)
+	var after=maxf(0,(age-.26)/.68)
+	var tip=p-Vector2(0,110*(1-t*t))
+	var a=fade*(1-smoothstep(.54,1,after))
+	var grip=tip-Vector2(0,54)
+	if age<.26:fx.plume(c,tip,Vector2(0,-98),7,Color(HONEY,a*.85))
+	for side in [-1,1]:
+		var edge=grip+Vector2(side*3.1,2)
+		c.draw_colored_polygon(PackedVector2Array([tip,grip,edge]),Color(WHITE if side<0 else HONEY,a))
+		c.draw_line(edge,tip,Color(WHITE,a),.65,true)
+		var wing=grip+Vector2(side*10,-6)
+		c.draw_line(grip,wing,Color(BRONZE,a),3,true)
+		c.draw_line(grip,wing,Color(WHITE,a),1.3,true)
+		c.draw_line(wing,wing+Vector2(-side*4,7),Color(HONEY,a),1.2,true)
+	c.draw_line(grip,grip-Vector2(0,12),Color(HONEY,a),2.6,true)
+	c.draw_circle(grip,3,Color(WHITE,a))
+	c.draw_circle(grip,1.8,Color("#d33119",a))
 	if after>0:
-		fx.glow(c,p,Vector2(67,51),WHITE,a)
-		sparks(c,fx,p,after,13)
+		c.draw_line(p-Vector2(5,0),p+Vector2(5,0),Color(BRONZE,a),2,true)
+		ground_hit(c,fx,p,maxf(after,1-fade),21)
+
+static func judgment(c,fx,p,t,a):
+	var fall=smoothstep(0,.39,t)
+	for i in 7:
+		var x=(i-3)*9
+		var end=p+Vector2(x,-110*(1-fall))
+		var height=55-abs(x)*.94
+		fx.plume(c,end,Vector2(x*.36,-height),6,Color(HONEY,a))
+		c.draw_line(end,end+Vector2(x*.36,-height),Color(WHITE,a),1.6,true)
+		fx.glow(c,end+Vector2(x*.36,-height),Vector2(13,16),WHITE,a)
+	if t>.39:ground_hit(c,fx,p,(t-.39)/.61,52)
 
 static func seal(c,fx,foot:Vector2,time:float,remaining:float):
-	var a=smoothstep(0,.35,remaining)*smoothstep(0,.18,6-remaining)
+	var a=smoothstep(0,.35,remaining)*smoothstep(0,.18,preload("res://scripts/trio.gd").CURSE_DURATION-remaining)
 	var fire=Color("#ff3220",a)
 	fx.glow(c,foot,Vector2(62,21),Color("#d60018"),a*.93)
 	var rim=PackedVector2Array()
@@ -117,11 +147,11 @@ static func seal(c,fx,foot:Vector2,time:float,remaining:float):
 		c.draw_line(foot+ray*20,foot+ray*(24 if i%2 else 26),Color("#ff7540",a),1,true)
 
 static func chains(c,fx,p,time,remaining):
-	var a=smoothstep(0,.35,remaining)*smoothstep(0,.23,6-remaining)
+	var a=smoothstep(0,.35,remaining)*smoothstep(0,.23,preload("res://scripts/trio.gd").CURSE_DURATION-remaining)
 	var foot=Vector2(p.x,100)
 	for side in [-1,1]:
 		var pin=foot+Vector2(19*side,2)
-		var cuff=foot+Vector2(4*side,-20*smoothstep(0,.32,6-remaining))
+		var cuff=foot+Vector2(4*side,-20*smoothstep(0,.32,preload("res://scripts/trio.gd").CURSE_DURATION-remaining))
 		var angle=(cuff-pin).angle()
 		for i in 7:
 			var t=i/6.0

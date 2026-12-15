@@ -69,11 +69,12 @@ static func draw_effect(canvas: CanvasItem, event: Dictionary) -> void:
 	var tint: Color = N.COLORS[hero-N.FIRST]
 	var at := Vector2(clampf(event.x,5,315),96)
 	var follow: int = event.get("follow",-1)
-	if follow >= 0:
+	if follow >= 0 and not event.has("fade"):
 		at = canvas.aura_center(follow)+Vector2(0,23)
+		event.x=at.x
 	var opacity := smoothstep(0,.15,t)*(1-smoothstep(.55,1.0,t))
 	if hero>=19:
-		spectacle(canvas,event,at,t,opacity,tint)
+		spectacle(canvas,event,at,t,opacity*event.get("fade",1.0),tint)
 		return
 	var radius := (9.0+25.0*t)*(1.25 if slot == 2 else 1.0)
 	if event.phase == "charge":
@@ -235,7 +236,7 @@ static func sustain(canvas: CanvasItem, g, clock: float) -> void:
 	for hero: int in g.living_party():
 		var effects: Dictionary = state.hero_effects.get(hero,{})
 		var point: Vector2 = canvas.aura_center(hero)
-		if state.trio.curse>time and hero!=21:Gold.chains(canvas,canvas.ExpansionVFX,point,clock,state.trio.curse-time)
+		if canvas.chain_time()>0 and hero!=21:Gold.chains(canvas,canvas.ExpansionVFX,point,clock,canvas.chain_time())
 		if hero>=19:trio_aura(canvas,g,hero,point,clock)
 		if effects.get("cocoon",0.0) > time:
 			glow(canvas,point,Vector2(49,62),Color("#ff9cd8"),breathe*.50)
@@ -296,10 +297,10 @@ static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
 		var elapsed=e.age-e.wait
 		if elapsed>=0:
 			for m in c.game.s.enemies:
-				if m.ordinal==e.ordinal:
+				if not e.has("fade") and elapsed<.26 and m.ordinal==e.ordinal:
 					e.x=c.enemy_x(m)
 					break
-			Gold.blade(c,c.ExpansionVFX,Vector2(e.x+(e.lane-1)*6,94),elapsed)
+			Gold.blade(c,c.ExpansionVFX,Vector2(e.x+(e.lane-1)*8,103),elapsed,e.get("fade",1.0))
 		return
 	if e.phase=="shatter":
 		Gold.statue(c,c.ExpansionVFX,e.x,e.boss,e.model,0,t)
@@ -335,16 +336,19 @@ static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
 		57:
 			stamp(c,0,p,48,17,a,t*.13)
 		58:
+			if not big:return
 			var cross=p-Vector2(0,43*smoothstep(0,.1,t))
 			stamp(c,0,cross,80,96,a)
 			stamp(c,1,center,65,43,a)
-		59,65:
+		59:
 			if big:
 				var tip=p-Vector2(0,80*(1-smoothstep(0,.32,t)))
 				plume(c,tip,Vector2(14,-76),10,Color(col,a))
 				stamp(c,4,tip-Vector2(0,30),58,58,a,PI)
 				floor_ring(c,p,39*t,col,a,t*3)
-			else:stamp(c,2 if h==19 else 26,center,69,76,a)
+			else:stamp(c,2,center,69,76,a)
+		65:
+			wisps(c,center,t,38,Gold.HONEY,a,19)
 		60:
 			stamp(c,12,center,56,66,a)
 			for i in 9:
@@ -361,18 +365,18 @@ static func spectacle(c,e,p:Vector2,t:float,a:float,col:Color):
 			for i in 12:
 				stamp(c,28,center+Vector2.from_angle(i*2.4)*43*t,12,16,a,t*7+i)
 		66:
-			stamp(c,26,p-Vector2(0,20+76*(1-smoothstep(0,.46,t))),86,64,a)
-			glow(c,p,Vector2(115,38)*r,Color.GOLD,a)
-			floor_ring(c,p,56*t,col,a,3*t)
+			Gold.judgment(c,c.ExpansionVFX,p,t,a)
 
 static func trio_aura(c,g,h,p:Vector2,clock:float):
+	var fade=c.trio_visibility
+	if fade<=0:return
 	var b=g.expansion.trio
 	var now=g.s.time
 	if h==19:
 		var col=Color("#ff1639")
-		glow(c,p,Vector2(54,73),col,b.cup*.64)
-		c.draw_rect(Rect2(p.x-14,99,28,2),Color("#351026"))
-		c.draw_rect(Rect2(p.x-14,99,28*b.cup,2),col)
+		glow(c,p,Vector2(54,73),col,fade*b.cup*.64)
+		c.draw_rect(Rect2(p.x-14,99,28,2),Color("#351026",fade))
+		c.draw_rect(Rect2(p.x-14,99,28*b.cup,2),Color(col,fade))
 		if b.bond>now:
 			for ally in g.living_party():
 				if ally==h:continue
@@ -380,17 +384,15 @@ static func trio_aura(c,g,h,p:Vector2,clock:float):
 				for i in 15:
 					var f=fposmod(clock*.95+i/15.,1)
 					var loc=q.lerp(p,f)+Vector2(0,9*sin(f*PI))
-					glow(c,loc,Vector2(8,6) if i%5==0 else Vector2(4,3),col,.84)
+					glow(c,loc,Vector2(8,6) if i%5==0 else Vector2(4,3),col,.84*fade)
 	if h==21:
-		if b.statue>now:
-			Gold.statue(c,c.ExpansionVFX,b.statue_x,b.boss,b.model,b.statue-now)
 		for i in b.coins:
 			var ang=clock*1.6+i*TAU/12
 			var coin=p+Vector2(cos(ang)*21,sin(ang)*10-19)
-			glow(c,coin,Vector2(12,10),Color.GOLD,.62)
-			stamp(c,35,coin,6,6,1)
+			glow(c,coin,Vector2(12,10),Color.GOLD,.62*fade)
+			stamp(c,35,coin,6,6,fade)
 	if h==20:
-		if b.vacuum>now:stamp(c,12,p+Vector2(25,2+sin(clock*9)*2),40,40,.74)
+		if b.vacuum>now:stamp(c,12,p+Vector2(25,2+sin(clock*9)*2),40,40,.74*fade)
 		for i in b.total():
 			var n=i
 			var k=0
@@ -398,4 +400,4 @@ static func trio_aura(c,g,h,p:Vector2,clock:float):
 				n-=b.scrap[k]
 				k+=1
 			var col=[Color.RED,Color.SKY_BLUE,Color.MEDIUM_PURPLE,Color.GOLD][k]
-			glow(c,p+Vector2(i*3-17,24+sin(clock*4+i)),Vector2(6,7),col,1)
+			glow(c,p+Vector2(i*3-17,24+sin(clock*4+i)),Vector2(6,7),col,fade)

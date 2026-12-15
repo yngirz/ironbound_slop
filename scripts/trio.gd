@@ -11,6 +11,7 @@ var debt := 0.0
 var coins := 0
 var lost := {}
 var stolen := 0.0
+const CURSE_DURATION := 12.0
 var curse := 0.0
 var statue := 0.0
 var vault := 0.0
@@ -215,7 +216,7 @@ func cast(g, h, k, p):
 				if not is_copy(a):gain(g, 1)
 				collect(g, 2)
 				x.effect(g, G, 0, g.hero_x(a), 1, "chains", a)
-			curse = now+6
+			curse = now+CURSE_DURATION
 		64:
 			for m in enemies:
 				if m.hp>t.hp: t = m
@@ -229,7 +230,7 @@ func cast(g, h, k, p):
 		65:
 			for i in coins:
 				var victim=enemies[i%enemies.size()]
-				g.present({"kind":"expansion_fx","hero":G,"slot":2,"x":g.enemy_x(victim),"duration":.16*i+.66,"phase":"blade","wait":.16*i,"ordinal":victim.ordinal,"lane":i%3})
+				g.present({"kind":"expansion_fx","hero":G,"slot":2,"x":g.enemy_x(victim),"duration":.16*i+.94,"phase":"blade","wait":.16*i,"ordinal":victim.ordinal,"lane":i%3})
 				later(g,G,2,.16*i+.26,p*1.5,victim.ordinal)
 			later(g, G, 3, .16*coins+.42, p*5, coins)
 			coins = 0

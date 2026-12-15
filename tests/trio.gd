@@ -21,6 +21,7 @@ func _initialize():
  var hp=g.s.maidHP
  var d=g.stats(20).damage
  t.cast(g,21,0,10)
+ check(is_equal_approx(t.curse-g.s.time,12.0),"twelve second curse")
  check(is_equal_approx(g.s.maidHP,hp*.82) and is_equal_approx(g.stats(20).damage,d*.70),"curse")
  var left=g.s.maidHP
  g.credit_heal(20,10,hp,20)

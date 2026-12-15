@@ -88,6 +88,9 @@ var speech_body: Label
 var speech_bounds := Rect2()
 var show_dialogue := true
 var dialogue_scale := 1.0
+const KNEEL = preload("res://assets/chain_kneel.png")
+const Trio = preload("res://scripts/trio.gd")
+var trio_visibility := 0.0
 var moments: Array[Dictionary] = []
 var enemy_attack_starts := {}
 var duo_actions := {}
@@ -182,6 +185,7 @@ func _process(delta: float) -> void:
 	sync_visual_encounter()
 	if not game.s.paused:
 		visual_time += delta
+		trio_visibility=move_toward(trio_visibility,0.0 if game.s.enemy==null else 1.0,delta*3.5)
 		if is_marching():
 			# One complete cycle for all three horizontal parallax speeds.
 			travel = fposmod(travel+delta*47*game.movement_multiplier(),192000.0)
@@ -405,6 +409,11 @@ func advance_moments(delta: float) -> void:
 	for index in range(moments.size()-1,-1,-1):
 		var moment := moments[index]
 		moment.age += delta
+		if game.s.enemy==null and moment.kind=="expansion_fx" and moment.hero>=19 and moment.phase!="shatter":
+			moment.fade=maxf(0,moment.get("fade",1.0)-delta*3.5)
+			if moment.fade<=0:
+				moments.remove_at(index)
+				continue
 		if moment.age > moment.delay + float(moment.lifetime):
 			moments.remove_at(index)
 	for moment: Dictionary in game.presentation_events:
@@ -696,6 +705,28 @@ func draw_pet() -> void:
 					var point := destination+Vector2.from_angle(i*TAU/6)*(3+12*t)
 					draw_circle(point,1.4,Color(color,1.0-t))
 
+func chain_time() -> float:
+	var left:float=game.expansion.trio.curse-game.s.time
+	return left if game.s.enemy!=null else minf(left,.34*trio_visibility)
+
+func kneel(hero:int,x:float,age:float,tint:Color) -> void:
+	var pose:=13 if age<.13 or age>.56 else 14
+	match hero:
+		C.KNIGHT:draw_knight_frame(pose,x,tint)
+		C.PRIEST:
+			var atlas:=texture("priest_atlas")
+			var region:=PriestAnimation.atlas_region(pose,atlas.get_size())
+			var anchor:Vector2=PriestAnimation.ANCHORS[pose]
+			draw_texture_rect_region(atlas,Rect2(Vector2(x,100)-(anchor-region.position)*.22,region.size*.22),region,tint)
+		C.GUNNER:draw_weapon_pose("gunner_atlas",pose,Vector2(x,99),tint,GUNNER_ANCHORS,Vector2.ONE*GUNNER_SCALE)
+		C.ASSASSIN:draw_weapon_pose("assassin_atlas",pose,Vector2(x,99),tint,ASSASSIN_ANCHORS,Vector2.ONE*ASSASSIN_SCALE)
+		_:
+			if hero<10:
+				draw_defeated_hero(hero,x,true,tint)
+			else:
+				var index:=hero-10
+				draw_texture_rect_region(KNEEL,Rect2(x-40,51,80,50),Rect2(index%4*160,index/4*100,160,100),tint)
+
 func _draw() -> void:
 	if game == null:
 		return
@@ -716,11 +747,14 @@ func _draw() -> void:
 	for hero in range(hero_level_labels.size()):
 		hero_level_labels[hero].visible = hero in lineup
 	if state.enemy != null:
+		var b=game.expansion.trio
+		if b.statue>state.time:
+			ExpansionVFX.Gold.statue(self,ExpansionVFX,b.statue_x,b.boss,b.model,b.statue-state.time)
 		draw_enemy(state)
 	draw_fading_enemies()
 	draw_pet()
 	draw_synergy_field()
-	var curse_time:float=game.expansion.trio.curse-state.time
+	var curse_time:=chain_time()
 	if curse_time>0:
 		for ally in game.living_party():
 			if ally!=21:
@@ -747,6 +781,10 @@ func _draw() -> void:
 		if knocked_out or hero >= C.Expansion.FIRST:
 			local_pose = Transform2D.IDENTITY
 		draw_set_transform_matrix(Transform2D(0.0,zoom,0.0,Vector2.ZERO)*local_pose)
+		var chain_age:=Trio.CURSE_DURATION-curse_time
+		if hero!=21 and not knocked_out and chain_age>.055 and chain_age<.66:
+			kneel(hero,x,chain_age,tint)
+			continue
 		match hero:
 			C.KNIGHT: draw_knight(state,fight,x,moving,tint)
 			C.PRIEST: draw_priest(state,fight,x,moving,tint)

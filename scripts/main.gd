@@ -82,6 +82,8 @@ var stage_bar: ProgressBar
 var route_wipe_mark: TextureRect
 var profile_popup: ColorRect
 var auto_popup: ColorRect
+var bot_hint: Panel
+var bot_hint_text: Label
 var auto_button: Button
 var auto_log: RichTextLabel
 var auto_status: Label
@@ -1139,7 +1141,7 @@ func open_auto_progress() -> void:
 	modes.item_selected.connect(func(index: int):
 		auto_progress.set_mode(index)
 		refresh_auto_log())
-	UI.put(card,modes,Rect2(307,80,265,36))
+	UI.put(card,modes,Rect2(306,80,266,36))
 	var party_lock := CheckBox.new()
 	pages.style_setting_check(party_lock)
 	party_lock.name = "AutoProgressPartyLock"
@@ -1150,7 +1152,7 @@ func open_auto_progress() -> void:
 		auto_progress.set_party_locked(value)
 		save_window_preferences()
 		refresh_auto_log())
-	UI.put(card,party_lock,Rect2(22,125,240,32))
+	UI.put(card,party_lock,Rect2(24,125,266,32))
 	var prefer := CheckBox.new()
 	pages.style_setting_check(prefer)
 	prefer.text = "Приоритет новой тройки"
@@ -1163,7 +1165,7 @@ func open_auto_progress() -> void:
 		auto_progress.trial.clear()
 		auto_progress.last_party_change = -AutoProgress.PARTY_CHANGE_COOLDOWN
 		save_window_preferences())
-	UI.put(card,prefer,Rect2(307,125,268,32))
+	UI.put(card,prefer,Rect2(306,125,266,32))
 	var camp := CheckBox.new()
 	pages.style_setting_check(camp)
 	camp.text = "Автоотдых"
@@ -1175,7 +1177,20 @@ func open_auto_progress() -> void:
 			auto_progress.note("camp_mode","Автоотдых включён" if value else "Автоотдых выключен","Настройка действует со следующего привала.")
 			refresh_auto_log()
 		save_window_preferences())
-	UI.put(card,camp,Rect2(22,160,220,32))
+	UI.put(card,camp,Rect2(24,160,266,32))
+	for field in [camp,prefer,party_lock]:
+		field.set_meta("bot_help",field.tooltip_text)
+		field.tooltip_text=""
+	bot_hint=UI.plate(auto_popup,Rect2(0,0,354,90),UI.INK,UI.GOLD)
+	bot_hint.add_theme_stylebox_override("panel",UI.ornate_box(UI.INK,UI.GOLD))
+	bot_hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	bot_hint.z_as_relative=false
+	bot_hint.z_index=4095
+	bot_hint_text=UI.label(bot_hint,"",Rect2(15,10,324,0),16,UI.TEXT)
+	bot_hint_text.clip_text=false
+	bot_hint_text.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	bot_hint_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	bot_hint.hide()
 	UI.banner(card,Rect2(23,202,550,32))
 	UI.heading(card,"ЖУРНАЛ  ·  40 ПОСЛЕДНИХ ДЕЙСТВИЙ" if auto_progress.enabled else "ДЕЙСТВИЯ БОТА",Rect2(23,202,550,32),15)
 	var cancel := UI.button(card,"Назад" if auto_progress.enabled else "Отмена",Rect2(24,height-62,266,40),close_auto_progress,17)
@@ -1190,7 +1205,7 @@ func open_auto_progress() -> void:
 		auto_log.add_theme_font_size_override("normal_font_size",15)
 		UI.put(log_box,auto_log,Rect2(13,8,width-74,height-326))
 		refresh_auto_log()
-		UI.button(card,"Папка журнала",Rect2(310,161,256,32),func(): OS.shell_open(ProjectSettings.globalize_path("user://")),15)
+		UI.button(card,"Папка журнала",Rect2(306,160,266,32),func(): OS.shell_open(ProjectSettings.globalize_path("user://")),15)
 		UI.button(card,"Остановить",Rect2(306,height-62,266,40),func():
 			stop_auto_progress()
 			close_auto_progress(),17).name = "StopAutoProgress"
@@ -1330,7 +1345,23 @@ func update_summon_hint(delta: float) -> void:
 		summon_hint_text.text = "Бездна · без печатей" if game.s.abyss else (
 			"Пустой король · 1 печать" if game.s.stage == 9 else "Босс появится после зачистки")
 
+func update_bot_hint() -> void:
+	if not is_instance_valid(auto_popup) or not is_instance_valid(bot_hint):return
+	var target:=get_viewport().gui_get_hovered_control()
+	if not get_window().has_focus() or not target or not target.has_meta("bot_help") or not auto_popup.is_ancestor_of(target):
+		bot_hint.hide()
+		return
+	bot_hint_text.text=target.get_meta("bot_help")
+	bot_hint_text.size.y=bot_hint_text.get_minimum_size().y
+	bot_hint.size.y=bot_hint_text.size.y+20
+	var pos:=target.global_position-auto_popup.global_position
+	var y:=pos.y-bot_hint.size.y-6
+	if y<6:y=pos.y+target.size.y+6
+	bot_hint.position=Vector2(clampf(pos.x,6,auto_popup.size.x-360),clampf(y,6,auto_popup.size.y-bot_hint.size.y-6))
+	bot_hint.show()
+
 func _process(delta: float) -> void:
+	update_bot_hint()
 	update_summon_hint(delta)
 	synergy_hint.visible = get_window().has_focus() and synergy_badge.is_visible_in_tree() and get_viewport().gui_get_hovered_control() == synergy_badge
 	if synergy_hint.visible:
