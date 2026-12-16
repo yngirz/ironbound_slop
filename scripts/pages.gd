@@ -976,6 +976,7 @@ func draw_bag() -> void:
 				UI.label(content,"🔒",area,17,Color("#907a66"),HORIZONTAL_ALIGNMENT_CENTER)
 			else:
 				cell.mouse_filter = Control.MOUSE_FILTER_STOP
+				UI.bag_hover(cell)
 				add_bag_drag(cell,index,"","",null)
 	var auto_button := UI.button(content,"Автоэкипировка %s · %s" % ["вкл." if game.s.auto else "выкл.",C.SHORT[game.selected]],Rect2(13,481,594,39),toggle_auto,15,app.icon("item0"))
 	auto_button.name = "AutoEquip"
@@ -1028,6 +1029,7 @@ func make_bag_cell(area: Rect2, color: Color) -> Panel:
 	cell.mouse_filter = Control.MOUSE_FILTER_STOP
 	cell.add_theme_stylebox_override("panel",UI.stone_box(UI.INK,color,3))
 	UI.put(content,cell,area)
+	UI.bag_hover(cell)
 	return cell
 
 func ack_bag_view() -> void:
@@ -1047,7 +1049,7 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	var color: Color = C.RARITY_COLORS[item.q]
 	var cell = make_bag_cell(area,color)
 	cell.name = "Bag%d" % index
-	cell.add_theme_stylebox_override("panel",UI.gradient_box(color.darkened(.44),color.darkened(.85),color,3))
+	cell.add_theme_stylebox_override("panel",UI.bag_background(color,3))
 	cell.set_meta("gear_fx_id",item.id)
 	cell.set_meta("inventory_motion_key","item:"+str(item.id))
 	cell.tooltip_text = item.name
@@ -1058,10 +1060,6 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	var art: Texture2D = app.gear_icon(hero,item.slot,item)
 	var width := area.size.x-6
 	UI.picture(cell,art,Rect2(Vector2(3,3),area.size-Vector2(6,6)),TextureRect.STRETCH_KEEP_ASPECT_COVERED).name = "ItemArt"
-	var wash := ColorRect.new()
-	wash.color = Color(color,.14)
-	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UI.put(cell,wash,Rect2(Vector2(3,3),area.size-Vector2(6,6)))
 	if item.q == C.VOID:
 		UI.gear_rarity_glow(cell,area.size,item.q)
 	UI.plate(cell,Rect2(3,33,width,16),Color("#160e19d6"),Color.TRANSPARENT,0)

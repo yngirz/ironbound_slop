@@ -61,6 +61,7 @@ func run() -> void:
 			await process_frame
 			await process_frame
 			check(strip_screen_x(app) == anchored,"Keep battle fixed in settings")
+			check(absf(app.game_frame.get_global_rect().end.x-app.strip.gear.get_global_rect().end.x) < 1.0,"Align battle settings with gear")
 			app.strip.menu.pressed.emit()
 			await process_frame
 			check(strip_screen_x(app) == anchored,"Keep battle fixed on closing menu")

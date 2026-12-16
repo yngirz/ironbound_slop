@@ -1205,6 +1205,14 @@ func update_window_hit_region() -> void:
 			var lip := left+inbox_button.position.x
 			points.assign([Vector2(left,0),Vector2(right,0),Vector2(right,bottom),Vector2(left,bottom),
 				Vector2(left,end),Vector2(lip,end),Vector2(lip,top),Vector2(left,top)])
+		if strip.visible and strip.position.x < 0:
+			# The strip extends to the left of the right-aligned menu.
+			points[3].x = strip.global_position.x
+			if compact:
+				points[0].x = strip.global_position.x
+			else:
+				points.insert(4,Vector2(strip.global_position.x,strip.position.y-2))
+				points.insert(5,Vector2(left,strip.position.y-2))
 		for point in points:
 			outline.append(point*scale_px)
 	get_window().mouse_passthrough_polygon = outline

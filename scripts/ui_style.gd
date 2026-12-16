@@ -180,6 +180,20 @@ static func gear_button(button: Button, rarity: Color, equipped: bool) -> void:
 	button.add_theme_stylebox_override("hover",gradient_box(Color("#522119"),Color("#211017"),GOLD,3,9,GLOW))
 	button.add_theme_stylebox_override("pressed",gradient_box(Color("#682634"),Color("#211018"),rarity,3,9,GLOW))
 
+static func bag_background(rarity: Color, border: int) -> StyleBoxTexture:
+	return gradient_box(rarity.darkened(.72),Color("#090710"),rarity,border,0,SLATE)
+
+static func bag_hover(cell: Control) -> void:
+	var rim := Panel.new()
+	rim.name = "HoverRim"
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rim.z_index = 1
+	rim.add_theme_stylebox_override("panel",box(Color.TRANSPARENT,Color("#ffe09b"),2))
+	rim.hide()
+	put(cell,rim,Rect2(Vector2.ZERO,cell.size))
+	cell.mouse_entered.connect(rim.show)
+	cell.mouse_exited.connect(rim.hide)
+
 static func gear_rarity_glow(button: Control, dimensions: Vector2, rank: int) -> void:
 	var overlay := ColorRect.new()
 	overlay.name = "GearRarityGlow"

@@ -124,7 +124,7 @@ func layout_menu() -> void:
 	var frame_end: int = app.FULL_WIDTH-4
 	var shift := 0.0
 	if visible and app.pages.page not in [2,8]:
-		shift = clampf(battle_x,0.0,WIDTH-frame_end)
+		shift = clampf(battle_x+visible_right()-frame_end,0.0,WIDTH-frame_end)
 	var previous: float = app.position.x
 	app.position.x = app.dock_offset()+shift
 	position.x = app.dock_offset()+battle_x-app.position.x
