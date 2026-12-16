@@ -1118,7 +1118,7 @@ func draw_bag_rune(area: Rect2, index: int, entry: Dictionary) -> void:
 	cell.set_meta("inventory_motion_key",game.inventory_entry_key(entry))
 	cell.add_theme_stylebox_override("panel",UI.bag_background(color,3))
 	cell.tooltip_text = game.rune_label(code)
-	cell.tip = "[b]Руна «%s»[/b]\n%s\nПКМ · Выбрать предмет" % [UI.colored(game.rune_label(code),color),game.rune_text(code)]
+	cell.tip = "[b]Руна «%s»[/b]\n%s\nПКМ · Выбрать предмет или перетащи руну на вещь" % [UI.colored(game.rune_label(code),color),game.rune_text(code)]
 	UI.picture(cell,RUNE_ART[code%4],Rect2(5,3,50,50))
 	UI.strong(UI.label(cell,"×%d" % entry.count,Rect2(4,38,51,18),14,color,HORIZONTAL_ALIGNMENT_RIGHT))
 	cell.context_pressed.connect(func(_point): select_rune_target(code))
@@ -1142,10 +1142,10 @@ func select_rune_target(code: int) -> void:
 	for hero in [game.selected]+game.s.partySlots.filter(func(h): return h >= 0 and h != game.selected)+[-1]:
 		var pieces: Array = game.s.bag if hero < 0 else game.gear(hero)
 		for item in pieces:
-			if item == null or game.sockets(item) <= item.get("runes",[]).size() or game.rune_used(item.get("runes",[]),code):
+			if item == null or game.sockets(item) <= item.get("runes",[]).size():
 				continue
 			var title: String = ("Сумка" if hero < 0 else C.SHORT[hero])+" · "+item.name
-			var row := UI.button(list,title,Rect2(0,0,270,42),func(): edit_rune(item.id,code,false),14)
+			var row := UI.button(list,title,Rect2(0,0,270,42),func(): confirm_rune(item.id,code),14)
 			row.custom_minimum_size = Vector2(0,42)
 			row.clip_text = true
 			app.hover_hint.bind_text(row,title)
@@ -1153,7 +1153,15 @@ func select_rune_target(code: int) -> void:
 		UI.label(list,"Нет подходящих свободных гнёзд",Rect2(0,0,270,40),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_sockets(parent: Control, item: Dictionary, start: Vector2, side: int, vertical := false) -> void:
+	if vertical and Progression.sockets(item) > 0:
+		parent.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+				parent.accept_event()
+				open_runes(item.id))
 	var stones: Array = item.get("runes",[])
+	if Progression.sockets(item) == 4:
+		side = 12
+		start = Vector2(5,5) if vertical else Vector2(3,26)
 	for i in Progression.sockets(item):
 		var pos := start + (Vector2.DOWN if vertical else Vector2.RIGHT)*i*(side+2)
 		var k := int(stones[i]) if i < stones.size() else -1
@@ -1193,24 +1201,65 @@ func open_runes(id: String) -> void:
 				app.hover_hint.bind_text(hole,game.rune_label(k)+" · "+game.rune_text(k)+(" · Освободи место в сумке" if full else ""))
 		UI.label(frame,"Нажми на руну в гнезде, чтобы вынуть",Rect2(6,122,306,23),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 	else:
-		UI.label(frame,"Открой вещь в отряде или нажми ПКМ\nпо ней в сумке и выбери «Руны».\nБожественный · 1   Запредельный · 2\nПустотный · 3",Rect2(9,48,300,95),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+		UI.label(frame,"Открой вещь в отряде или нажми ПКМ\nпо ней в сумке и выбери «Руны».\nБожественный · 1   Запредельный · 2\nПустотный · 3–4",Rect2(9,48,300,95),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 	var list := popup_list(frame,148,200)
 	for k in range(game.s.runeStock.size()-1,-1,-1):
 		if game.s.runeStock[k] <= 0:
 			continue
 		var color: Color = C.RARITY_COLORS[1+floori(k/4.0)]
-		var row := UI.button(list,"",Rect2(0,0,272,46),func(): edit_rune(id,k,false))
+		var row := UI.button(list,"",Rect2(0,0,272,46),func(): confirm_rune(id,k))
 		row.name = "Rune%d" % k
 		row.custom_minimum_size = Vector2(0,46)
-		row.disabled = stones.size() >= count or game.rune_used(stones,k)
+		row.disabled = stones.size() >= count
 		UI.picture(row,RUNE_ART[k%4],Rect2(3,3,40,40))
 		UI.strong(UI.label(row,game.rune_label(k),Rect2(45,2,193,20),14,color))
 		UI.label(row,game.rune_text(k),Rect2(45,21,198,21),14,UI.TEXT)
 		UI.label(row,"×%d" % game.s.runeStock[k],Rect2(229,6,40,34),15,color,HORIZONTAL_ALIGNMENT_RIGHT)
 	if list.get_child_count() == 0:
 		UI.label(list,"В сумке пока нет рун",Rect2(0,0,270,40),15,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
-	UI.label(frame,"Шанс за бой · 0,0335%   Босс · 0,67%\nОдна руна каждого вида на вещь",Rect2(6,351,306,44),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(frame,"Шанс за бой · 0,0335%   Босс · 0,67%\nБонусы одинаковых рун складываются",Rect2(6,351,306,44),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 
+
+func rune_block_reason(item: Dictionary, code: int) -> String:
+	if item.is_empty() or code < 0 or code >= game.s.runeStock.size() or game.s.runeStock[code] <= 0:
+		return "Предмет или руна уже недоступны"
+	if not game.sockets(item):
+		return "У предмета нет гнёзд для рун"
+	var stones: Array = item.get("runes",[])
+	if stones.size() >= game.sockets(item):
+		return "Все гнёзда заняты"
+	return ""
+
+func confirm_rune(id: String, code: int) -> void:
+	var item: Dictionary = game.rune_item(id)
+	var reason := rune_block_reason(item,code)
+	var frame := bag_menu_frame(Vector2(147,109),296)
+	frame.name = "RuneConfirmation"
+	UI.banner(frame,Rect2(9,9,300,35))
+	UI.heading(frame,"ВСТАВИТЬ РУНУ?" if reason.is_empty() else "РУНА НЕ ПОДХОДИТ",Rect2(9,9,300,35),17)
+	if item.is_empty() or code < 0 or code >= game.s.runeStock.size():
+		close_detail_popup()
+		return
+	var tint: Color = C.RARITY_COLORS[item.q]
+	UI.plate(frame,Rect2(59,56,66,66),UI.INK,C.RARITY_COLORS[1+floori(code/4.0)],2)
+	UI.picture(frame,RUNE_ART[code%4],Rect2(63,60,58,58))
+	UI.heading(frame,"›",Rect2(130,56,58,66),32)
+	UI.plate(frame,Rect2(193,56,66,66),UI.INK,tint,2)
+	UI.picture(frame,app.gear_icon(item_hero(item,game.selected),item.slot,item),Rect2(197,60,58,58))
+	UI.strong(UI.label(frame,game.rune_label(code),Rect2(8,126,302,23),16,Progression.RUNE_COLORS[code%4],HORIZONTAL_ALIGNMENT_CENTER))
+	UI.label(frame,game.rune_text(code),Rect2(8,149,302,22),15,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.strong(UI.label(frame,item.name,Rect2(5,178,308,23),14,tint,HORIZONTAL_ALIGNMENT_CENTER))
+	var summary := "+%d   ·   Гнёзда  %d → %d из %d" % [item.power,item.get("runes",[]).size(),item.get("runes",[]).size()+1,game.sockets(item)]
+	var status := UI.label(frame,summary if reason.is_empty() else reason,Rect2(6,204,306,25),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.button(frame,"Отмена",Rect2(12,243,142,40),close_detail_popup,16).name = "CancelRune"
+	var accept := UI.button(frame,"Вставить",Rect2(164,243,142,40),func():
+		var error := rune_block_reason(game.rune_item(id),code)
+		if not error.is_empty():
+			status.text = error
+			return
+		edit_rune(id,code,false),16)
+	accept.name = "ConfirmRune"
+	accept.disabled = not reason.is_empty()
 
 func edit_rune(id: String, index: int, remove: bool) -> void:
 	var success: bool = game.remove_rune(id,index) if remove else game.socket_rune(id,index)
@@ -1227,7 +1276,7 @@ func open_bag_menu(id: String, anchor: Vector2) -> void:
 	var slots := Progression.sockets(item)
 	var menu := bag_menu_frame(anchor,204 if slots else 165)
 	if slots:
-		UI.button(menu,"Руны · %d/%d" % [item.get("runes",[]).size(),slots],Rect2(8,161,302,34),func(): open_runes(id),16)
+		UI.button(menu,("Вставить руну · %d/%d" if item.get("runes",[]).size() < slots else "Управление рунами · %d/%d") % [item.get("runes",[]).size(),slots],Rect2(8,161,302,34),func(): open_runes(id),16).name = "BagRunes"
 	menu.name = "BagItemMenu"
 	UI.banner(menu,Rect2(8,8,302,33))
 	UI.strong(UI.label(menu,item.name,Rect2(17,8,284,33),15,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER))
@@ -1337,13 +1386,25 @@ func drag_bag_item(control: Control, cell: int, kind: String, id: String, art: T
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	control.set_drag_preview(preview)
-	return {"kind":kind,"bag_item":id,"cell":cell}
+	var payload := {"kind":kind,"bag_item":id,"cell":cell}
+	if kind == "rune":
+		payload.code = game.bag_cells().get(cell,{}).get("q",-1)
+	return payload
 
 func can_drop_bag_item(data: Variant, cell: int) -> bool:
 	return data is Dictionary and data.get("kind") in ["item","seal","fragments","catalysts","rune"] and data.get("cell") != cell and cell >= 0 and cell < game.capacity()
 
 func drop_bag_item(data: Variant, cell: int) -> void:
 	if not can_drop_bag_item(data,cell):
+		return
+	var cells: Dictionary = game.bag_cells()
+	var target: Dictionary = cells.get(cell,{})
+	if data.kind == "rune" and target.has("id"):
+		var code := int(data.get("code",cells.get(data.cell,{}).get("q",-1)))
+		confirm_rune(target.id,code)
+		return
+	if data.kind == "item" and target.get("kind") == "rune":
+		confirm_rune(data.bag_item,target.q)
 		return
 	var moved: bool = game.move_bag_item(data.bag_item,cell) if data.kind == "item" else game.move_inventory_stack(data.cell,cell,data.kind)
 	if moved:

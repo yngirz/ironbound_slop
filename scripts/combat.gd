@@ -30,7 +30,7 @@ func attack_rate(hero: int, speed: float) -> float:
 
 func route_speed() -> float:
 	var runners := 0
-	var stones := 0
+	var stones := 0.0
 	for hero: int in s.partySlots:
 		if available(hero) and s[hp_key(hero)] > 0:
 			runners += 1

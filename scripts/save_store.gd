@@ -102,15 +102,22 @@ func clean_item(raw: Variant, hero: int, slot: int = -1) -> Variant:
 		item["origin"] = raw.origin
 	if raw.get("new") == true:
 		item["new"] = true
+	if item.q == C.VOID and raw.get("fourSockets") == true:
+		item.fourSockets = true
 	if raw.get("runes") is Array:
 		var stones := []
 		for value in raw.runes.slice(0,Progress.sockets(item)):
-			if (value is int or value is float) and value >= 0 and value < Progress.RUNE_COUNT and value == int(value) and not Progress.rune_used(stones,int(value)):
+			if (value is int or value is float) and value >= 0 and value < Progress.RUNE_COUNT and value == int(value):
 				stones.append(int(value))
 		if not stones.is_empty():
 			item.runes = stones
 			if raw.get("botRunes") is Array:
-				var automatic := stones.filter(func(k): return k in raw.botRunes)
+				var automatic := []
+				for code in raw.botRunes.slice(0,stones.size()):
+					if (code is int or code is float) and code == int(code):
+						var k := int(code)
+						if automatic.count(k) < stones.count(k):
+							automatic.append(k)
 				if not automatic.is_empty():
 					item.botRunes = automatic
 	if raw.get("pinned") is bool and raw.pinned:

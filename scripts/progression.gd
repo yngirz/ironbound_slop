@@ -1126,13 +1126,14 @@ static func rune_text(code: int) -> String:
 	var stat: String = ["Скорость атаки","Скорость бега","Урон","Броня"][code%4]
 	return stat+" +"+str([2,4,2,3][code%4]*rune_strength(code)).replace(".",",")+"%"
 
-static func rune_used(stones: Array, code: int) -> bool:
-	return stones.any(func(k): return k%4 == code%4)
+const FOUR_SOCKET_CHANCE := .25
 
 const RUNE_MOB := .0005 * DROP_FACTOR
 const RUNE_BOSS := .01 * DROP_FACTOR
 
 static func sockets(item: Dictionary) -> int:
+	if item.q == C.VOID and item.get("fourSockets",false):
+		return 4
 	return clampi(int(item.q)-C.LEGENDARY,0,3)
 
 var rune_drops := filled(RUNE_COUNT,0)
@@ -1170,7 +1171,7 @@ func socket_rune(id: String, kind: int) -> bool:
 	if item.is_empty() or kind < 0 or kind >= s.runeStock.size():
 		return false
 	var stones: Array = item.get("runes",[])
-	if stones.size() >= sockets(item) or rune_used(stones,kind) or s.runeStock[kind] <= 0:
+	if stones.size() >= sockets(item) or s.runeStock[kind] <= 0:
 		return false
 	s.runeStock[kind] -= 1
 	stones.append(kind)
@@ -1374,6 +1375,8 @@ func roll_equipment(owner: int, slot: int, quality: int, zone: int, origin := ""
 		"power":power, "new":true, "name":C.item_name(owner,slot,quality),
 		"owner":C.HERO_IDS[owner] if slot < C.WEAPON_SLOTS else "shared", "zone":zone+1
 	}
+	if quality == C.VOID and rng.randf() < FOUR_SOCKET_CHANCE:
+		item.fourSockets = true
 	if not origin.is_empty():
 		item["origin"] = origin
 	return item

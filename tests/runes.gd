@@ -25,15 +25,36 @@ func run() -> void:
 	g.s.runeStock = [2,1,1,1]
 	for q in 7:
 		var item: Dictionary = g.roll_equipment(0,2,q,1)
+		if q == 6:
+			item.erase("fourSockets")
 		check(g.sockets(item) == maxi(q-3,0),"Socket count")
 		g.s.bag.append(item)
 	g.bag_cells()
 	var id: String = g.s.bag.back().id
 	check(not g.socket_rune(g.s.bag[0].id,0),"Low rarity")
 	app.switch_page(2)
-	app.pages.open_runes(id)
+	var gear_cell := int(g.rune_item(id).cell)
+	var rune_cell := int(g.s.supplySlots.rune0[0])
+	app.pages.open_bag_menu(id,Vector2(120,100))
+	app.pages.detail_popup.find_child("BagRunes",true,false).pressed.emit()
 	app.pages.detail_popup.find_child("Rune0",true,false).pressed.emit()
-	check(not g.socket_rune(id,0) and g.s.runeStock[0] == 1,"Duplicate")
+	check(g.s.runeStock[0] == 2,"Right click waits for confirmation")
+	app.pages.detail_popup.find_child("CancelRune",true,false).pressed.emit()
+	var rune_drag := {"kind":"rune","cell":rune_cell,"code":0}
+	var gear_drag := {"kind":"item","cell":gear_cell,"bag_item":id}
+	app.pages.drop_bag_item(rune_drag,gear_cell)
+	check(g.s.runeStock[0] == 2 and g.rune_item(id).cell == gear_cell,"Rune drag waits for confirmation")
+	app.pages.detail_popup.find_child("CancelRune",true,false).pressed.emit()
+	check(g.s.supplySlots.rune0[0] == rune_cell and not g.rune_item(id).has("runes"),"Cancel preserves cells")
+	app.pages.drop_bag_item(gear_drag,rune_cell)
+	app.pages.detail_popup.find_child("ConfirmRune",true,false).pressed.emit()
+	check(g.s.runeStock[0] == 1 and g.rune_item(id).runes == [0],"Reverse drag inserts once")
+	app.pages.close_detail_popup()
+	app.pages.drop_bag_item(rune_drag,gear_cell)
+	app.pages.detail_popup.find_child("ConfirmRune",true,false).pressed.emit()
+	app.pages.close_detail_popup()
+	check(g.rune_item(id).runes == [0,0] and g.s.runeStock[0] == 0,"Duplicate accepted")
+	check(g.remove_rune(id,1) and g.s.runeStock[0] == 1,"Remove one duplicate")
 	check(g.item_pinned(g.rune_item(id)),"Protected")
 	app.pages.close_detail_popup()
 	check(g.equip(id,0),"Equip")
@@ -81,6 +102,22 @@ func run() -> void:
 	app.switch_page(2)
 	await RenderingServer.frame_post_draw
 	check(app.pages.content.find_child("RuneCell*",true,false) != null,"Rune visible in bag")
+	var four := Game.new()
+	var ring: Dictionary = four.roll_equipment(0,6,6,8)
+	ring.fourSockets = true
+	four.gear(0)[6] = ring
+	four.s.runeStock[2] = 5
+	var base_damage: float = four.stats(0).damage
+	for n in 4:
+		check(four.socket_rune(ring.id,2),"Insert repeated rune")
+		check(is_equal_approx(four.stats(0).damage,base_damage*(1+.02*(n+1))),"Additive damage")
+	check(not four.socket_rune(ring.id,2) and four.s.runeStock[2] == 1,"Reject fifth rune")
+	ring.botRunes = [2,2]
+	var restored := Game.new()
+	check(Save.new().install(restored,JSON.parse_string(JSON.stringify(four.s))),"Reload duplicate runes")
+	var loaded: Dictionary = restored.rune_item(ring.id)
+	check(restored.sockets(loaded) == 4 and loaded.runes == [2,2,2,2] and loaded.botRunes.size() == 2,"Four sockets and bot count")
+	check(restored.remove_rune(ring.id,2) and loaded.runes.size() == 3 and restored.s.runeStock[2] == 2,"Remove one of four")
 	var saved := Game.new()
 	copy.s.runeStock[10] = 3
 	var inventory: Dictionary = copy.bag_cells()
