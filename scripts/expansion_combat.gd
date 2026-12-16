@@ -200,10 +200,10 @@ func auto_attack(g, hero: int, target: Dictionary, power: float) -> bool:
 			targets[other] = tmp
 	for i in targets.size():
 		var victim: Dictionary = targets[i]
-		var delay := .20
+		var delay := .20*float(g.new_action.get(hero,{}).get("duration",.72))/.72
 		var arc := 0.0
 		if chained:
-			delay = delay/trio.CHAIN_SPEED+i*.045
+			delay += i*.045
 			arc = (10.0+12.0*i) * g.rng.randf_range(.85,1.15)
 		if hero in Rig.SHOT_HEROES:
 			delay += shot(g,hero,victim,delay,0,arc)

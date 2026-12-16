@@ -19,6 +19,27 @@ var pet_fx := {}
 const STEP := .10
 const RUN_TIME := 1.15
 const ENTRY_TIME := .75
+const SPAWN_X := 454.0
+const PACK_SPACING := 24.0
+var animation_rates := {}
+var enemy_previous_x := {}
+
+func attack_rate(hero: int, speed: float) -> float:
+	var base: float = base_attack_speed(hero)
+	return clampf(speed/base,.5,3.0)
+
+func route_speed() -> float:
+	var runners := 0
+	var stones := 0
+	for hero: int in s.partySlots:
+		if available(hero) and s[hp_key(hero)] > 0:
+			runners += 1
+			stones += wind_runes(hero)
+	return movement_multiplier()*(1.0+.04*stones/maxi(1,runners))
+
+func entry_time() -> float:
+	return ENTRY_TIME if training_targets or s.cycle >= ENTRY_TIME else ENTRY_TIME/route_speed()
+
 const REST_TIME := 5.0
 const RETRY_DELAY := 900.0
 const HERO_MOVE_SPEEDS := [126.0,107.0,109.0,156.0,122.0,110.0,113.0,116.0,138.0,125.0,133.0,148.0] + N.MOVE
@@ -154,7 +175,12 @@ func tick(delta: float) -> void:
 	update_cooldowns(delta)
 	tick_new_hero_effects(delta)
 	for key in ["ward","stun","bless","cast","gunnerShot","gunnerAnim","dodgeBuff"]:
-		s[key] = maxf(0,s[key]-delta)
+		var rate := 1.0
+		if key == "gunnerAnim" and s.gunnerKind < 0:
+			rate = animation_rates.get(C.GUNNER,1.0)
+		elif key == "cast" and s.castKind == 6:
+			rate = animation_rates.get(C.PRIEST,1.0)
+		s[key] = maxf(0,s[key]-delta*rate)
 	if s.shadowTime > 0:
 		if s.shadowTime <= delta+.00001 or not active(C.ASSASSIN) or s.assassinHP <= 0:
 			end_shadow()
@@ -176,6 +202,7 @@ func tick(delta: float) -> void:
 	for hero: int in living:
 		var values := stats(hero)
 		lineup[hero] = values
+		animation_rates[hero] = attack_rate(hero,values.speed)
 		var key := hp_key(hero)
 		var regen: float = values.health*(.008/6 if hero == C.KNIGHT else .003 if hero == C.PRIEST else .002)
 		var before: float = s[key]
@@ -197,12 +224,12 @@ func tick(delta: float) -> void:
 			charmed.x = move_toward(charmed.x,clampf(hero_x(C.SUCCUBUS)+22.0,8.0,318.0),150.0*delta)
 		if hero_channeling(C.NOON) or hero_channeling(C.SAMURAI):
 			return
-		if s.cycle >= RUN_TIME/movement_multiplier() or (s.stage == 9 and not s.abyss):
+		if s.cycle >= RUN_TIME/route_speed() or (s.stage == 9 and not s.abyss):
 			s.cycle = 0.0
 			spawn_enemy()
 		return
 	advance_positions(delta,living)
-	if s.cycle < ENTRY_TIME:
+	if s.cycle < entry_time():
 		return
 	if living.any(func(hero): return hero >= N.FIRST) and expansion.tick(self,delta):
 		return
@@ -226,7 +253,7 @@ func tick(delta: float) -> void:
 		var offset := enemy_x(target)-hero_x(C.PRIEST)
 		var distance := absf(offset-16.0)
 		s.bolt = 0.0 if offset >= -6.0 and offset <= 28.0 else clampf(distance/560.0, STEP, .25)
-		s.boltCD = 2.4
+		s.boltCD = 2.4/float(animation_rates.get(C.PRIEST,1.0))
 		s.cast = .48
 		s.castKind = 6
 		if s.bolt > 0.0:
@@ -326,7 +353,7 @@ func hero_x(hero: int) -> float:
 	return position if s.enemy != null and position >= 0 else formation_x(party_position(hero))
 
 func enemy_start_x(ordinal: int) -> float:
-	return 327.0+ordinal*22.0
+	return 327.0+ordinal*22.0 if training_targets else SPAWN_X+ordinal*PACK_SPACING
 
 func enemy_x(enemy: Dictionary) -> float:
 	return enemy.get("x",enemy_start_x(enemy.ordinal))
@@ -403,6 +430,8 @@ func bind_allies() -> void:
 func advance_positions(delta: float, living: Array) -> void:
 	if s.enemy == null or living.is_empty():
 		return
+	var entering: bool = not training_targets and s.cycle <= ENTRY_TIME+STEP
+	var approach := route_speed() if entering else 1.0
 	var enemy_front := enemy_x(s.enemy)
 	for enemy: Dictionary in s.enemies:
 		enemy_front = minf(enemy_front,enemy_x(enemy))
@@ -427,9 +456,14 @@ func advance_positions(delta: float, living: Array) -> void:
 		return
 	var tank := mob_target(living)
 	for enemy: Dictionary in s.enemies:
+		enemy_previous_x[enemy.ordinal] = enemy_x(enemy)
 		if enemy.stun > 0 or expansion.rooted(enemy,s.time):
 			continue
 		var speed := (ENEMY_MOVE_SPEED + (14.0 if enemy.b else 0.0))*expansion.enemy_speed(enemy,s.time)
+		if entering:
+			# During the approach both the pack and scrolling terrain close the gap.
+			var entry := smoothstep(230.0,320.0,enemy_x(enemy))
+			speed = lerpf(speed,(speed+142.0)*approach,entry)
 		var target_x := front_x
 		if not enemy.b and tank >= 0:
 			target_x = hero_x(tank)
@@ -441,7 +475,10 @@ func advance_positions(delta: float, living: Array) -> void:
 					break
 		# Summons are never movement anchors: enemies always advance toward the party.
 		var limit := target_x if not enemy.b else front_x
-		enemy.x = maxf(limit+FRONT_GAP,approach_range(enemy_x(enemy),target_x,enemy_range(enemy),speed*delta))
+		var reach := enemy_range(enemy)
+		if not training_targets:
+			reach = minf(reach,maxf(FRONT_GAP,284.0-target_x))
+		enemy.x = maxf(limit+FRONT_GAP,approach_range(enemy_x(enemy),target_x,reach,speed*delta))
 
 func ignores_hero(hero: int) -> bool:
 	return hero == C.ASSASSIN and s.shadowTime > 0
@@ -539,7 +576,7 @@ func auto_actions() -> bool:
 	return false
 
 func can_fire() -> bool:
-	return not chained(C.GUNNER) and active(C.GUNNER) and s.gunnerHP > 0 and s.cycle >= ENTRY_TIME and hero_in_range(C.GUNNER)
+	return not chained(C.GUNNER) and active(C.GUNNER) and s.gunnerHP > 0 and s.cycle >= entry_time() and hero_in_range(C.GUNNER)
 
 func cooldown_bank(index: int) -> Array:
 	if index >= N.FIRST*3:
@@ -555,7 +592,7 @@ func cooldown(index: int) -> float:
 	return cooldown_bank(index)[cooldown_slot(index)]
 
 func can_cast(index: int) -> bool:
-	if index < 0 or index >= C.ACTIVE.size() or index in C.PASSIVE_SKILLS or s.enemy == null or s.cycle < ENTRY_TIME or s.paused or s.campRemaining > 0.0 or (s.done and not s.abyss) or cooldown(index) > 0:
+	if index < 0 or index >= C.ACTIVE.size() or index in C.PASSIVE_SKILLS or s.enemy == null or s.cycle < entry_time() or s.paused or s.campRemaining > 0.0 or (s.done and not s.abyss) or cooldown(index) > 0:
 		return false
 	var hero := floori(index/3.0)
 	if chained(hero):return false
@@ -754,7 +791,7 @@ func hero_channeling(hero: int) -> bool:
 	return active(hero) and s[hp_key(hero)] > 0 and kind in [30,34]
 
 func new_action_fx(hero: int, kind: int, x: float, duration := .54) -> void:
-	if hero == C.SWORDSMAN:
+	if hero == C.SWORDSMAN and kind >= 0:
 		duration = .72
 	action_serial += 1
 	new_action[hero] = {"time":duration,"duration":duration,"kind":kind,"x":x,"serial":action_serial}
@@ -1055,14 +1092,13 @@ func new_hero_attack(hero: int, values: Dictionary, delta: float) -> bool:
 		return false
 	new_attack[index] = fposmod(new_attack[index],interval)
 	var duration := .72 if hero >= N.FIRST else .54
-	if hero == N.GOLD and expansion.trio.curse > s.time:
-		duration /= expansion.trio.CHAIN_SPEED
+	duration = (.72 if hero == C.SWORDSMAN else duration)/attack_rate(hero,values.speed)
 	new_action_fx(hero,-1,enemy_x(hero_target(hero)),duration)
 	var power: float = values.damage*blessing(hero)*(1.7 if rng.randf() < values.crit else 1.0)
 	if hero >= N.FIRST:
 		return expansion.auto_attack(self,hero,hero_target(hero),power)
 	if hero == C.NOON:
-		noon_fireball = {"target":hero_target(hero),"time":.30,"damage":power}
+		noon_fireball = {"target":hero_target(hero),"time":.30*duration/.54,"damage":power}
 		return false
 	return strike(power,0,1,hero in [C.RUNEMAGE,C.LINA],false,hero)
 
@@ -1157,12 +1193,15 @@ static func route_position(kills: int, goal: int, looping: bool) -> int:
 static func route_gold_percent(kills: int, goal: int) -> int:
 	return clampi(floori(float(kills)*ROUTE_SECTIONS/goal),0,ROUTE_SECTIONS-1)*5
 
-func hero_move_speed(hero: int) -> float:
+func wind_runes(hero: int) -> int:
 	var boots := 0
 	for item in gear(hero):
 		if item != null and 1 in item.get("runes",[]):
 			boots += 1
-	return HERO_MOVE_SPEEDS[hero]*movement_multiplier()*(1.0+.04*boots)
+	return boots
+
+func hero_move_speed(hero: int) -> float:
+	return HERO_MOVE_SPEEDS[hero]*movement_multiplier()*(1.0+.04*wind_runes(hero))
 
 static func training_copy(state: Dictionary, targets: int):
 	assert(targets in [1,3])
@@ -1206,6 +1245,7 @@ func spawn_enemy() -> void:
 	s.vacatedHealth.fill(1.0)
 	expansion.trio.reset_wave()
 	encounter_serial += 1
+	enemy_previous_x.clear()
 	pet_pending.clear()
 	pet_fx.clear()
 	var stage := int(s.abyssWave)%C.BOSSES.size() if s.abyss else int(s.stage)

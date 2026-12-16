@@ -401,6 +401,11 @@ func legacy_max_health(hero: int) -> float:
 		maximum *= 1+.06*s.gunnerSkills[1]
 	return maximum
 
+static func base_attack_speed(hero: int) -> float:
+	if hero >= C.Expansion.FIRST:
+		return C.Expansion.STATS[hero-C.Expansion.FIRST][5]
+	return [1.0,1.0,1.0,1.28,.92,.72,.68,.86,1.03,.82,.88,1.18][hero]
+
 func stats(hero: int) -> Dictionary:
 	var level := hero_level(hero) - 1
 	var training := 1.0+.026*maxi(0,level-15)+.04*maxi(0,level-47)
@@ -409,7 +414,7 @@ func stats(hero: int) -> Dictionary:
 		"health":BASE_HEALTH[hero] + HEALTH_GAIN[hero] * level,
 		"damage":(base[0] if not base.is_empty() else [12,10,14,12,11,11,9,10,13,16,15,14][hero]) + (base[1] if not base.is_empty() else [3,2.5,3.3,3.0,2.65,2.7,2.35,2.65,3.1,3.65,3.35,3.2][hero])*level*training,
 		"armor":(base[2] if not base.is_empty() else [2,1,1.5,1.3,3,1.2,1.2,3.3,1.25,2.15,1.05,1.6][hero]) + (base[3] if not base.is_empty() else [.65,.45,.5,.5,.75,.45,.45,.79,.45,.60,.42,.55][hero]) * level,
-		"crit":(base[4] if not base.is_empty() else [.05,.05,.08,.12,.05,.06,.05,.05,.09,.07,.07,.10][hero]), "speed":(base[5] if not base.is_empty() else [1.0,1.0,1.0,1.28,.92,.72,.68,.86,1.03,.82,.88,1.18][hero]),
+		"crit":(base[4] if not base.is_empty() else [.05,.05,.08,.12,.05,.06,.05,.05,.09,.07,.07,.10][hero]), "speed":base_attack_speed(hero),
 		"res":0.0, "dodge":.12 if hero == C.ASSASSIN else 0.0, "range":C.ATTACK_RANGES[hero]
 	}
 	var rune_counts := [0,0,0,0]

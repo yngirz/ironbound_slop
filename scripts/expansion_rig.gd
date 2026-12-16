@@ -26,8 +26,8 @@ static func flight(hero: int, from: Vector2, to: Vector2) -> float:
 	return clampf(from.distance_to(to)/SHOT_SPEED[hero-N.FIRST],.035,.33)
 
 static func action_pose(elapsed: float, duration: float, kind: int) -> float:
-	var contact: float = .20 if kind < 0 else CONTACT_TIMES[kind-N.FIRST*3]
+	var contact: float = .20*duration/.72 if kind < 0 else CONTACT_TIMES[kind-N.FIRST*3]
 	if elapsed < contact:
 		return 6.0+3.0*elapsed/contact
-	var hold := .11 if kind != 49 else .28
+	var hold := .11*duration/.72 if kind < 0 else (.11 if kind != 49 else .28)
 	return 9.0+2.99*smoothstep(contact+hold,duration+.04,elapsed)

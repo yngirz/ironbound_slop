@@ -188,11 +188,18 @@ func _process(delta: float) -> void:
 	if not game.s.paused:
 		visual_time += delta
 		trio_visibility=move_toward(trio_visibility,0.0 if game.s.enemy==null else 1.0,delta*3.5)
-		if is_marching():
-			# One complete cycle for all three horizontal parallax speeds.
-			travel = fposmod(travel+delta*47*game.movement_multiplier(),192000.0)
+		var scroll := 1.0 if is_marching() else 0.0
+		if game.s.enemy != null and not game.training_targets and game.s.cycle <= game.ENTRY_TIME:
+			scroll = smoothstep(210.0,370.0,enemy_x(game.s.enemy))
+		if scroll > 0.0:
+			travel = fposmod(travel+delta*68*game.route_speed()*scroll,192000.0)
 		for key in game.effects:
-			game.effects[key] = maxf(0,game.effects[key]-delta)
+			var rate := 1.0
+			if key == "swing" and game.knight_attack_kind == KnightAnimation.SWORD:
+				rate = game.animation_rates.get(C.KNIGHT,1.0)
+			elif key == "assassin_strike" and game.assassin_move < 0:
+				rate = game.animation_rates.get(C.ASSASSIN,1.0)
+			game.effects[key] = maxf(0,game.effects[key]-delta*rate)
 		for hero in range(C.HERO_IDS.size()):
 			update_pose_clock(hero,delta)
 		update_positions(delta)
@@ -309,11 +316,9 @@ func update_positions(delta: float) -> void:
 	for enemy: Dictionary in game.s.enemies:
 		var slot: int = enemy.ordinal
 		var target: float = game.enemy_x(enemy)
-		var previous: float = painted_enemies[slot]
-		if previous < 0:
-			previous = target
+		var previous: float = game.enemy_previous_x.get(slot,target)
 		enemy_motion[slot] = absf(previous-target) > .5
-		painted_enemies[slot] = move_toward(previous,target,game.ENEMY_MOVE_SPEED*1.6*delta)
+		painted_enemies[slot] = lerpf(previous,target,clampf(simulation_remainder/game.STEP,0,1))
 
 func is_marching() -> bool:
 	if game.s.starterPending or game.hero_channeling(C.NOON) or game.hero_channeling(C.SAMURAI) or game.s.enemy != null or game.s.rest > 0 or game.s.done or (game.s.stage == 9 and not game.s.abyss):
@@ -1046,7 +1051,7 @@ func draw_expansion_hero(hero: int, x: float, walking: bool, down: bool, tint: C
 			var kind:int=action.kind
 			var contact:float=.20 if kind<0 else ExpansionRig.CONTACT_TIMES[kind-36]
 			var elapsed=action_age(hero,action)
-			if hero==21 and kind<0:contact*=action.duration/.72
+			if kind<0:contact*=action.duration/.72
 			var release=4
 			var path=[20,21,28,29,30,31,29,28,20]
 			if hero==20:path=[20,28,28,29,30,30,29,31,20]
@@ -1056,7 +1061,7 @@ func draw_expansion_hero(hero: int, x: float, walking: bool, down: bool, tint: C
 			if kind in [63,64]:path=[20,28,29,29,30,30,31,28,20]
 			var phase=release*minf(1,elapsed/contact)
 			if elapsed>contact:
-				phase=release+(8-release)*smoothstep(contact+.075,action.duration,elapsed)
+				phase=release+(8-release)*smoothstep(contact+minf(.075,action.duration*.15),action.duration,elapsed)
 			var idx=clampi(floori(phase),0,7)
 			frame=path[idx]
 			next=path[idx+1]
@@ -1110,6 +1115,8 @@ func draw_noon_or_ren(hero: int, x: float, walking: bool, down: bool, tint: Colo
 	var action: Dictionary = game.new_action.get(hero,{})
 	var t := 0.0 if action.is_empty() else action_age(hero,action)
 	var kind: int = action.get("kind",-1)
+	if kind < 0 and not action.is_empty():
+		t *= .54/action.duration
 	if down:
 		draw_new_pose(hero,x,100.0,8,tint)
 		return
@@ -1473,7 +1480,7 @@ func draw_knight_frame(frame: int, x: float, tint: Color) -> void:
 
 func draw_priest(state: Dictionary, fight: Dictionary, x: float, flying: bool, tint: Color) -> void:
 	var down := maxf(0,down_age[C.PRIEST]) if state.priestHP <= 0 else -1.0
-	var cast_remaining := maxf(0,float(state.cast)-simulation_remainder)
+	var cast_remaining := maxf(0,float(state.cast)-simulation_remainder*(float(game.animation_rates.get(C.PRIEST,1.0)) if state.castKind == 6 else 1.0))
 	var frame := PriestAnimation.frame(visual_time,flying,cast_remaining,state.castKind,fight.priest_hurt,down,rise_age[C.PRIEST])
 	var duration := .48 if state.castKind == 6 else .7
 	var phase := clampf(1-cast_remaining/duration,0,1) if state.cast > 0 else -1.0
@@ -1491,7 +1498,7 @@ func visual_target(hero: int) -> float:
 	return enemy_x(target) if target != null else 178.0
 
 func draw_gunner(state: Dictionary, fight: Dictionary, x: float, walking: bool, tint: Color) -> void:
-	var anim := maxf(0,float(state.gunnerAnim)-simulation_remainder)
+	var anim := maxf(0,float(state.gunnerAnim)-simulation_remainder*(float(game.animation_rates.get(C.GUNNER,1.0)) if state.gunnerKind < 0 else 1.0))
 	var down := maxf(0,down_age[C.GUNNER]) if state.gunnerHP <= 0 else -1.0
 	var frame := WeaponAnimations.gunner(step_clock[C.GUNNER],walking,anim,state.gunnerKind,fight.gunner_hurt,down,
 		rise_age[C.GUNNER],step_settle[C.GUNNER] > 0,game.s.enemy != null)
@@ -1660,7 +1667,7 @@ func enemy_health_bar_area(enemy: Dictionary, x: float) -> Rect2:
 		return Rect2()
 	var width := 104.0 if enemy.b else 34.0
 	var slot: int = enemy.ordinal
-	var left := clampf(x-width*.5+(0 if enemy.b else slot*4),3.0,317.0-width)
+	var left := maxf(3.0,x-width*.5+(0 if enemy.b else slot*4))
 	return Rect2(left,20.0 if enemy.b else 22.0+8.0*slot,width,6.0)
 
 func draw_enemy_health_bar(enemy: Dictionary, x: float, health: float, trail: float) -> void:
@@ -1698,7 +1705,7 @@ func draw_enemy_sprite(enemy: Dictionary, species: int, x: float, slot: int, opa
 	elif absf(recoil) > .6:
 		frame = 14+mini(2,floori(recoil))
 	elif enemy_motion[slot]:
-		frame = posmod(int(visual_time*(10.5 if enemy.b else 15.0))+slot*2,8)
+		frame = posmod(int(visual_time*(10.5 if enemy.b else 15.0)*game.movement_multiplier())+slot*2,8)
 	var tint: Color = Color.WHITE
 	var color: Color = ENEMY_HUES[species]
 	if charging:

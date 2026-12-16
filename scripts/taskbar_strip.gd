@@ -110,7 +110,11 @@ func place_strip(target: int, area: Rect2i) -> void:
 	# Reserve the widest menu before it opens. Moving the native window and
 	# compensating in the next rendered frame causes a one-frame jump on Windows.
 	var w := get_window()
-	offset_px = maxi(0,target+w.size.x-area.end.x) if visible else 0
+	# Align the normal menu with the gear and reserve space for the rail
+	# beside it. Only a screen edge should consume that space.
+	var overhang := maxi(0,visible_right()-(app.FULL_WIDTH-4))
+	var reserve := ceili(float(overhang)*w.size.x/w.content_scale_size.x)
+	offset_px = maxi(-reserve,target+w.size.x-area.end.x) if visible else 0
 	layout_menu()
 	var destination := Vector2i(target-offset_px,area.end.y-w.size.y)
 	if w.position != destination:

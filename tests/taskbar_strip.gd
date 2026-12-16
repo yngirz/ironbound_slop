@@ -53,10 +53,18 @@ func run() -> void:
 			app.strip.menu.pressed.emit()
 			await process_frame
 			check(strip_screen_x(app) == anchored,"Keep battle fixed on opening menu")
-			app.switch_page(2)
-			await process_frame
-			await process_frame
-			check(strip_screen_x(app) == anchored,"Keep battle fixed with inventory rail")
+			var menu_x: float = app.game_frame.global_position.x
+			for page in [2,8]:
+				app.switch_page(page)
+				await process_frame
+				await process_frame
+				check(app.pages.page == page,"Rail page opens")
+				check(strip_screen_x(app) == anchored,"Keep battle fixed with rail")
+				var shift: float = menu_x-app.game_frame.global_position.x
+				check(shift > 0 if fraction == 1.0 else is_zero_approx(shift),"Only shift menu at right edge")
+				app.switch_page(0)
+				await process_frame
+				check(app.game_frame.global_position.x == menu_x,"Restore original menu position")
 			app.switch_page(7)
 			await process_frame
 			await process_frame

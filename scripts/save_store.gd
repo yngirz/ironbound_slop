@@ -219,7 +219,7 @@ func clean_enemy(raw: Variant, fallback_slot: int, data: Dictionary, legacy := f
 	return {
 		"hp":minf(health,maximum),"max":maximum,"atk":attack,"b":boss,"magic":raw.get("magic") == true,
 		"armor":saved_armor,"species":clampi(safe_number(raw.get("species"),stage),0,9),"ordinal":clampi(safe_number(raw.get("ordinal"),fallback_slot),0,Progress.C.MAX_PACK_SIZE-1),
-		"x":clampf(safe_number(raw.get("x"),327.0+fallback_slot*22.0),5,400),
+		"x":clampf(safe_number(raw.get("x"),454.0+fallback_slot*24.0),5,530),
 		"attackIn":clampf(safe_number(raw.get("attackIn"),1.35+fallback_slot*.47),0,4),
 		"moves":maxi(0,safe_number(raw.get("moves"),0)),"stun":clampf(safe_number(raw.get("stun"),0.0),0,4),
 		"pose":0.0,"hurt":0.0,"balanceRevision":Progress.C.BALANCE_REVISION
