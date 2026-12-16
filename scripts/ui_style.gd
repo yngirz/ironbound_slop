@@ -180,7 +180,7 @@ static func gear_button(button: Button, rarity: Color, equipped: bool) -> void:
 	button.add_theme_stylebox_override("hover",gradient_box(Color("#522119"),Color("#211017"),GOLD,3,9,GLOW))
 	button.add_theme_stylebox_override("pressed",gradient_box(Color("#682634"),Color("#211018"),rarity,3,9,GLOW))
 
-static func gear_rarity_glow(button: Button, dimensions: Vector2, rank: int) -> void:
+static func gear_rarity_glow(button: Control, dimensions: Vector2, rank: int) -> void:
 	var overlay := ColorRect.new()
 	overlay.name = "GearRarityGlow"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE

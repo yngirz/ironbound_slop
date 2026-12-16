@@ -411,6 +411,13 @@ func item_card_data(item: Dictionary, hero: int) -> Dictionary:
 			"color":color,"delta":("" if is_zero_approx(diff) else ("+" if diff > 0 else "")+stat_value(key,diff)),
 			"delta_color":C.COLORS.health if diff > 0 else C.COLORS.damage})
 	groups.append({"name":"Доп. свойства · %d" % bonuses.size(),"rows":bonus_rows})
+	if Progression.sockets(item) > 0:
+		var stones: Array = item.get("runes",[])
+		var rows := []
+		for i in Progression.sockets(item):
+			var k := int(stones[i]) if i < stones.size() else -1
+			rows.append({"key":"rune","name":Progression.RUNE_NAMES[k] if k >= 0 else "Пусто","value":Progression.RUNE_TEXT[k] if k >= 0 else "◇","color":Progression.RUNE_COLORS[k] if k >= 0 else UI.DIM,"delta":"","delta_color":UI.DIM})
+		groups.append({"name":"Гнёзда рун","rows":rows})
 	var source := "Локация %d" % zone if zone > 0 else "Без источника"
 	match item.get("origin",""):
 		"craft": source = "Крафт · №%d" % zone
@@ -562,6 +569,7 @@ func draw_gear() -> void:
 		if item != null:
 			var color: Color = C.RARITY_COLORS[item.q]
 			UI.gear_rarity_glow(button,Vector2(96,88),item.q)
+			draw_sockets(button,item,Vector2(6,14),12,true)
 			UI.strong(UI.label(button,"+%d" % item.power,Rect2(34,3,55,17),12,color,HORIZONTAL_ALIGNMENT_RIGHT))
 
 func more_stats(show_more: bool) -> void:
@@ -728,6 +736,7 @@ func draw_slot() -> void:
 		UI.gear_button(button,C.RARITY_COLORS[item.q],true)
 		UI.gear_art(button,app.gear_icon(hero,slot,item),Rect2(16,6,56,52),true)
 		UI.strong(UI.label(button,"+%d" % item.power,Rect2(2,58,84,24),17,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER))
+		draw_sockets(button,item,Vector2(5,12),11,true)
 		if chosen == item:
 			button.add_theme_stylebox_override("normal",UI.stone_box(UI.WINE,UI.GOLD,2))
 	if maximum_page > 0:
@@ -745,8 +754,10 @@ func draw_slot() -> void:
 		var details := ItemCard.make(item_card_data(chosen,hero),256,365)
 		scroll.add_child(details)
 		details.name = "ItemDetails"
+		if Progression.sockets(chosen) > 0:
+			UI.button(content,"Руны",Rect2(327,477,96,34),func(): open_runes(chosen.id),15)
 		if chosen != old:
-			var apply := UI.button(content,"Экипировать",Rect2(327,477,272,34),func(): equip_choice(chosen.id,hero),15)
+			var apply := UI.button(content,"Экипировать",Rect2(430,477,169,34) if Progression.sockets(chosen) else Rect2(327,477,272,34),func(): equip_choice(chosen.id,hero),15)
 			apply.name = "Equip"
 	else:
 		UI.label(content,"Слот пуст",Rect2(328,94,274,27),15,UI.DIM)
@@ -908,6 +919,10 @@ func draw_bag() -> void:
 		workshop.draw(workshop_mode)
 		return
 	head("СОКРОВИЩНИЦА")
+	var total := 0
+	for count in game.s.runeStock:
+		total += int(count)
+	UI.button(content,"Руны · %d" % total,Rect2(486,5,120,28),func(): open_runes(""),14)
 	for i in range(2):
 		var tab := UI.button(content,["Сумка","Журнал"][i],Rect2(10+i*302,38,298,31),func(): set_log(i == 1),16,app.icon(["item6","ui_legacy"][i]))
 		tab.name = "LogTab" if i == 1 else "BagTab"
@@ -1032,6 +1047,7 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	var color: Color = C.RARITY_COLORS[item.q]
 	var cell = make_bag_cell(area,color)
 	cell.name = "Bag%d" % index
+	cell.add_theme_stylebox_override("panel",UI.gradient_box(color.darkened(.44),color.darkened(.85),color,3))
 	cell.set_meta("gear_fx_id",item.id)
 	cell.set_meta("inventory_motion_key","item:"+str(item.id))
 	cell.tooltip_text = item.name
@@ -1042,6 +1058,10 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	var art: Texture2D = app.gear_icon(hero,item.slot,item)
 	var width := area.size.x-6
 	UI.picture(cell,art,Rect2(Vector2(3,3),area.size-Vector2(6,6)),TextureRect.STRETCH_KEEP_ASPECT_COVERED).name = "ItemArt"
+	var wash := ColorRect.new()
+	wash.color = Color(color,.14)
+	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UI.put(cell,wash,Rect2(Vector2(3,3),area.size-Vector2(6,6)))
 	if item.q == C.VOID:
 		UI.gear_rarity_glow(cell,area.size,item.q)
 	UI.plate(cell,Rect2(3,33,width,16),Color("#160e19d6"),Color.TRANSPARENT,0)
@@ -1054,6 +1074,7 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	if item.get("new",false):
 		UI.new_item_badge(cell,Rect2(area.size.x-18,2,16,15))
 		cell.mouse_entered.connect(func(): acknowledge_bag_item(item,cell),CONNECT_ONE_SHOT)
+	draw_sockets(cell,item,Vector2(4,22),9)
 	add_bag_drag(cell,index,"item",item.id,art)
 
 func acknowledge_bag_item(item: Dictionary, cell: Control) -> void:
@@ -1091,11 +1112,71 @@ func bag_menu_frame(anchor: Vector2, height: int) -> Panel:
 	UI.reveal(frame)
 	return frame
 
+func draw_sockets(parent: Control, item: Dictionary, start: Vector2, side: int, vertical := false) -> void:
+	var stones: Array = item.get("runes",[])
+	for i in Progression.sockets(item):
+		var pos := start + (Vector2.DOWN if vertical else Vector2.RIGHT)*i*(side+2)
+		var k := int(stones[i]) if i < stones.size() else -1
+		var tint: Color = Progression.RUNE_COLORS[k] if k >= 0 else Color("#bc9a67")
+		var hole := UI.plate(parent,Rect2(pos,Vector2.ONE*side),Color("#110b14"),tint,1)
+		hole.name = "Socket%d" % i
+		if k >= 0:
+			var gem := ColorRect.new()
+			gem.color = tint
+			gem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			UI.put(hole,gem,Rect2(Vector2.ONE*side*.5,Vector2.ONE*side*.48))
+			gem.rotation = PI/4
+			gem.position.y -= side*.34
+
+func open_runes(id: String) -> void:
+	var item: Dictionary = game.rune_item(id) if id != "" else {}
+	if id != "" and item.is_empty():
+		close_detail_popup()
+		return
+	var frame := bag_menu_frame(Vector2(147,50),408)
+	frame.name = "RunePanel"
+	UI.banner(frame,Rect2(9,9,300,35))
+	UI.heading(frame,"РУНЫ",Rect2(12,9,292,35),18)
+	UI.button(frame,"×",Rect2(274,11,30,30),close_detail_popup,19)
+	var stones: Array = item.get("runes",[])
+	var count := Progression.sockets(item) if id != "" else 0
+	if count:
+		UI.label(frame,item.name,Rect2(10,48,298,23),14,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER)
+		for i in count:
+			var k := int(stones[i]) if i < stones.size() else -1
+			var hole := UI.button(frame,"◇" if k < 0 else ["✦","≈","♦","◆"][k],Rect2(159-count*25+i*50+4,77,42,42),func(): edit_rune(id,i,true),21)
+			hole.disabled = k < 0
+			if k >= 0:
+				hole.add_theme_color_override("font_color",Progression.RUNE_COLORS[k])
+		UI.label(frame,"Нажми на руну в гнезде, чтобы вынуть",Rect2(6,122,306,23),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		UI.label(frame,"Открой вещь в отряде или нажми ПКМ\nпо ней в сумке и выбери «Руны».\nБожественный · 1   Запредельный · 2\nПустотный · 3",Rect2(9,48,300,95),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+	for k in Progression.RUNE_NAMES.size():
+		var y := 148+k*50
+		var color: Color = Progression.RUNE_COLORS[k]
+		var row := UI.button(frame,"",Rect2(12,y,294,46),func(): edit_rune(id,k,false))
+		row.name = "Rune%d" % k
+		row.disabled = stones.size() >= count or k in stones or game.s.runeStock[k] <= 0
+		UI.strong(UI.label(row,Progression.RUNE_NAMES[k],Rect2(12,2,188,20),15,color))
+		UI.label(row,Progression.RUNE_TEXT[k],Rect2(12,21,206,21),14,UI.TEXT)
+		UI.label(row,"×%d  %s" % [game.s.runeStock[k],"✓" if k in stones else ("+" if not row.disabled else "")],Rect2(201,6,79,34),16,color,HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(frame,"Шанс за бой · 0,05%   Босс · 1%\nОдна руна каждого вида на вещь",Rect2(6,351,306,44),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+
+func edit_rune(id: String, index: int, remove: bool) -> void:
+	var success: bool = game.remove_rune(id,index) if remove else game.socket_rune(id,index)
+	if success:
+		app.commit()
+		refresh(true)
+	open_runes(id)
+
 func open_bag_menu(id: String, anchor: Vector2) -> void:
 	var item: Dictionary = game.bag_item_by_id(id)
 	if item.is_empty():
 		return
-	var menu := bag_menu_frame(anchor,165)
+	var slots := Progression.sockets(item)
+	var menu := bag_menu_frame(anchor,204 if slots else 165)
+	if slots:
+		UI.button(menu,"Руны · %d/%d" % [item.get("runes",[]).size(),slots],Rect2(8,161,302,34),func(): open_runes(id),16)
 	menu.name = "BagItemMenu"
 	UI.banner(menu,Rect2(8,8,302,33))
 	UI.strong(UI.label(menu,item.name,Rect2(17,8,284,33),15,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER))
@@ -1112,6 +1193,10 @@ func open_bag_menu(id: String, anchor: Vector2) -> void:
 		if game.set_item_pinned(id,not pinned):
 			sale_selection.erase(id)
 			app.commit(),16)
+	if item.has("runes"):
+		lock.disabled = true
+		lock.text = "Защищено рунами"
+		sell.tooltip_text = "Сначала извлеки руны."
 	lock.name = "BagPinItem"
 	equip.grab_focus()
 

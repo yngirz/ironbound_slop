@@ -125,9 +125,10 @@ func draw_selection_item(item: Dictionary, area: Rect2, sale: bool, selected: Di
 	cell.card_data = pages.item_card_data(item,hero)
 	cell.tooltip_text = item.name
 	cell.disabled = locked
-	cell.add_theme_stylebox_override("normal",UI.stone_box(UI.INK,color,2))
+	cell.add_theme_stylebox_override("normal",UI.gradient_box(color.darkened(.44),color.darkened(.85),color,2))
 	cell.add_theme_stylebox_override("hover",UI.stone_box(UI.WINE,color,2))
 	UI.gear_art(cell,app.gear_icon(hero,item.slot,item),Rect2(2,2,48,37),true)
+	pages.draw_sockets(cell,item,Vector2(4,23),9)
 	if selected.has(item.id):
 		var overlay := UI.plate(cell,Rect2(0,0,52,52),Color("#8d291f9e") if sale else Color("#8d411e9e"),UI.GOLD,3)
 		overlay.name = "SaleOverlay" if sale else "SalvageMarked"

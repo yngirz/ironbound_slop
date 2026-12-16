@@ -102,6 +102,13 @@ func clean_item(raw: Variant, hero: int, slot: int = -1) -> Variant:
 		item["origin"] = raw.origin
 	if raw.get("new") == true:
 		item["new"] = true
+	if raw.get("runes") is Array:
+		var stones := []
+		for value in raw.runes.slice(0,Progress.sockets(item)):
+			if (value is int or value is float) and value >= 0 and value < Progress.RUNE_NAMES.size() and value == int(value) and int(value) not in stones:
+				stones.append(int(value))
+		if not stones.is_empty():
+			item.runes = stones
 	if raw.get("pinned") is bool and raw.pinned:
 		item["pinned"] = true
 	if hero < 0:
@@ -261,7 +268,7 @@ func install(game, raw: Dictionary) -> bool:
 		for i in range(data[key].size()):
 			data[key][i] = clampi(data[key][i],0,5)
 	restore_talents(data,raw)
-	for resource in ["fragments","catalysts"]:
+	for resource in ["fragments","catalysts","runeStock"]:
 		data[resource] = clean_array(raw.get(resource),data[resource])
 		for quality in range(4):
 			data[resource][quality] = clampi(data[resource][quality],0,1_000_000_000)
@@ -662,7 +669,7 @@ func simulate_offline(game, elapsed: float) -> Dictionary:
 		"profile_xp":simulation.s.profileXp-game.s.profileXp}
 	simulation.record_progress("offline_summary",{"elapsed":elapsed,"simulated":report.simulated,"rate":OFFLINE_RATE,
 		"gold":report.gold,"defeated":report.defeated,"items":report.items,"seals":report.seals,"profile_xp":report.profile_xp})
-	for key in ["gold","total","profileXp","profileXpFraction","seals","sealMeter","sealCell","bag","time","logs","campBuff"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
+	for key in ["gold","total","profileXp","profileXpFraction","seals","sealMeter","sealCell","bag","time","logs","campBuff","runeStock"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
 		game.s[key] = simulation.s[key]
 	game.encounter_serial = simulation.encounter_serial
 	for member: Dictionary in heroes:

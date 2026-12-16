@@ -43,6 +43,10 @@ static func make(data: Dictionary, width := 360, fixed_height := 0, standalone :
 		position_y += 23
 		for row in group.rows:
 			var plate := UI.plate(card,Rect2(8,position_y,width-16,25),Color("#1c1320"),Color("#54363d"),1)
+			if row.key == "rune":
+				UI.strong(UI.label(plate,row.name+"   "+row.value,Rect2(7,0,width-30,25),13,row.color))
+				position_y += 27
+				continue
 			UI.label(plate,row.name,Rect2(8,0,width-126,25),15,UI.TEXT)
 			var value := UI.strong(UI.label(plate,row.value,Rect2(width-124,0,55,25),16,row.color,HORIZONTAL_ALIGNMENT_RIGHT))
 			value.name = "Stat"+str(row.key)

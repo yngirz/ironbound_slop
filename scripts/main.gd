@@ -1070,7 +1070,7 @@ func use_portal() -> void:
 
 func sync_strip(top: int) -> void:
 	var use_strip: bool = taskbar_mode and not expanded_battle
-	strip.position = Vector2(0,top)
+	strip.position.y = top
 	strip.visible = use_strip
 	arena.visible = not use_strip
 	if battle.taskbar_mode != use_strip:
@@ -1078,8 +1078,8 @@ func sync_strip(top: int) -> void:
 		for node: Control in [farm,portal,camp_view]:
 			node.reparent(controls,false)
 		farm.scale = Vector2.ONE*(.77 if use_strip else 1.0)
-		farm.position = Vector2(536,189) if use_strip else Vector2(568,396)
-		portal.position = Vector2(614,103) if use_strip else Vector2(548,148)
+		farm.position = Vector2(536,201) if use_strip else Vector2(568,396)
+		portal.position = Vector2(614,115) if use_strip else Vector2(548,148)
 		camp_view.set_strip(use_strip)
 		battle.moving_view = true
 		battle.taskbar_mode = use_strip
@@ -1178,16 +1178,19 @@ func reflow() -> void:
 		var first_layout := frame_size == Vector2i.ZERO
 		frame_size = next
 		resize_game_window(first_layout)
+	elif strip.visible:
+		strip.layout_menu()
 
 func update_window_hit_region() -> void:
 	var outline := PackedVector2Array()
 	if frame_size.x > 0 and DisplayServer.get_name() != "headless":
 		var scale_px := Vector2(get_window().size)/Vector2(get_window().content_scale_size)
 		var left := position.x
-		var right := float(frame_size.x)+left
+		var right := float(frame_size.x+dock_offset())
 		var bottom := float(frame_size.y)
 		var points: Array[Vector2]
 		if compact and strip.visible:
+			left = strip.global_position.x
 			var top := strip.position.y-2
 			points.assign([Vector2(left,top),Vector2(right,top),Vector2(right,bottom),Vector2(left,bottom)])
 		elif compact:
@@ -1643,6 +1646,7 @@ func paint() -> void:
 	farm.visible = game.s.campRemaining <= 0
 	var data: Dictionary = game.s
 	camp_view.refresh()
+	strip.layout_actions(data.campRemaining > 0)
 	battle.visible = data.campRemaining <= 0.0
 	camp_button.disabled = not game.can_camp()
 	update_meter()

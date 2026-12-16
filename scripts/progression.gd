@@ -104,7 +104,7 @@ static func fresh() -> Dictionary:
 		"talentPointsSpent":filled(C.HERO_IDS.size(),0),
 		"skills":filled(5,0), "knightExtra":filled(3,0), "priestSkills":filled(8,0), "gunnerSkills":filled(8,0),
 		"gear":filled(8,null), "priestGear":filled(8,null), "gunnerGear":filled(8,null), "bag":[], "bagSortByType":false, "bagSortMode":2, "bagUnsortedCells":{},
-		"fragments":filled(4,0), "catalysts":filled(4,0), "supplySlots":{},
+		"runeStock":filled(RUNE_NAMES.size(),0), "fragments":filled(4,0), "catalysts":filled(4,0), "supplySlots":{},
 		"hp":600.0, "priestHP":420.0, "gunnerHP":480.0, "enemy":null, "enemies":[], "cycle":0.0, "rest":0.0,
 		"attempt":false, "attack":0.0, "enemyAttack":0.0, "hits":0, "time":0.0, "activeTime":0.0,
 		"auto":true, "done":false, "paused":false, "logs":["Путь начинается."],
@@ -412,8 +412,11 @@ func stats(hero: int) -> Dictionary:
 		"crit":(base[4] if not base.is_empty() else [.05,.05,.08,.12,.05,.06,.05,.05,.09,.07,.07,.10][hero]), "speed":(base[5] if not base.is_empty() else [1.0,1.0,1.0,1.28,.92,.72,.68,.86,1.03,.82,.88,1.18][hero]),
 		"res":0.0, "dodge":.12 if hero == C.ASSASSIN else 0.0, "range":C.ATTACK_RANGES[hero]
 	}
+	var rune_counts := [0,0,0,0]
 	for item in gear(hero):
 		if item != null:
+			for kind in item.get("runes",[]):
+				rune_counts[kind] += 1
 			var values := item_stats(item, hero)
 			for key in values:
 				result[key] += values[key]
@@ -457,6 +460,9 @@ func stats(hero: int) -> Dictionary:
 			result.health *= 1+.06*talents[1]
 			result.crit += .02*talents[2]
 	apply_upper_talents(hero,result)
+	result.speed *= 1.0+.02*rune_counts[0]
+	result.damage *= 1.0+.02*rune_counts[2]
+	result.armor *= 1.0+.03*rune_counts[3]
 	if relic_active(0):
 		result.health *= 1.10
 	if relic_active(1):
@@ -1091,8 +1097,63 @@ func bag_item_by_id(id: String) -> Dictionary:
 			return item
 	return {}
 
+const RUNE_NAMES := ["Искра","Буря","Кровь","Гранит"]
+const RUNE_COLORS := [Color("#ffce48"),Color("#47ecff"),Color("#ff4768"),Color("#76ed92")]
+const RUNE_TEXT := ["Скорость атаки +2%","Скорость бега +4%","Урон +2%","Броня +3%"]
+const RUNE_MOB := .0005
+const RUNE_BOSS := .01
+
+static func sockets(item: Dictionary) -> int:
+	return clampi(int(item.q)-C.LEGENDARY,0,3)
+
+func roll_rune(boss: bool) -> void:
+	if rng.randf() >= (RUNE_BOSS if boss else RUNE_MOB):
+		return
+	var kind := rng.randi_range(0,RUNE_NAMES.size()-1)
+	s.runeStock[kind] += 1
+	var text := "Найдена руна «%s» · %s" % [RUNE_NAMES[kind],RUNE_TEXT[kind]]
+	log_entry(text)
+	if not offline:
+		last_notice = text
+		notice_time = 4.0
+	changed()
+
+func rune_item(id: String) -> Dictionary:
+	var item := bag_item_by_id(id)
+	if not item.is_empty():
+		return item
+	for key in GEAR_KEYS:
+		for equipped in s[key]:
+			if equipped != null and equipped.id == id:
+				return equipped
+	return {}
+
+func socket_rune(id: String, kind: int) -> bool:
+	var item := rune_item(id)
+	if item.is_empty() or kind < 0 or kind >= RUNE_NAMES.size():
+		return false
+	var stones: Array = item.get("runes",[])
+	if stones.size() >= sockets(item) or kind in stones or s.runeStock[kind] <= 0:
+		return false
+	s.runeStock[kind] -= 1
+	stones.append(kind)
+	item.runes = stones
+	changed()
+	return true
+
+func remove_rune(id: String, index: int) -> bool:
+	var item := rune_item(id)
+	var stones: Array = item.get("runes",[])
+	if index < 0 or index >= stones.size():
+		return false
+	s.runeStock[stones.pop_at(index)] += 1
+	if stones.is_empty():
+		item.erase("runes")
+	changed()
+	return true
+
 func item_pinned(item: Dictionary) -> bool:
-	return item.get("pinned",false) == true
+	return item.get("pinned",false) == true or item.has("runes")
 
 func set_item_pinned(id: String, pinned: bool) -> bool:
 	var item := bag_item_by_id(id)

@@ -1158,7 +1158,11 @@ static func route_gold_percent(kills: int, goal: int) -> int:
 	return clampi(floori(float(kills)*ROUTE_SECTIONS/goal),0,ROUTE_SECTIONS-1)*5
 
 func hero_move_speed(hero: int) -> float:
-	return HERO_MOVE_SPEEDS[hero]*movement_multiplier()
+	var boots := 0
+	for item in gear(hero):
+		if item != null and 1 in item.get("runes",[]):
+			boots += 1
+	return HERO_MOVE_SPEEDS[hero]*movement_multiplier()*(1.0+.04*boots)
 
 static func training_copy(state: Dictionary, targets: int):
 	assert(targets in [1,3])
@@ -1361,6 +1365,8 @@ func finish_hits(fallen: Array) -> bool:
 	return false
 
 func win_battle(boss: bool) -> void:
+	if not training_targets:
+		roll_rune(boss)
 	if boss and not offline:
 		dialogue.react("victory",living_party(),-1,.85)
 	if s.abyss:
