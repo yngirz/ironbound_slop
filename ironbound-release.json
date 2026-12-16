@@ -1,13 +1,13 @@
 {
+  "prerelease": false,
+  "tag_name": "v1.0.114",
+  "draft": false,
   "assets": [
     {
-      "size": 124150981,
-      "browser_download_url": "https://github.com/yngirz/ironbound_slop/releases/download/v1.0.113/IRONBOUND-Windows.zip",
-      "digest": "sha256:1f75c3458be4f59601f59d746d312262749fe6db8da676544834658ece08a5ed",
+      "digest": "sha256:c6d99d51582a56fde88b891a487c62bfd2c100b5d08dd368a669f4776c9456ef",
+      "browser_download_url": "https://github.com/yngirz/ironbound_slop/releases/download/v1.0.114/IRONBOUND-Windows.zip",
+      "size": 124159027,
       "name": "IRONBOUND-Windows.zip"
     }
-  ],
-  "draft": false,
-  "tag_name": "v1.0.113",
-  "prerelease": false
+  ]
 }
