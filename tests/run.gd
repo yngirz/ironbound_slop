@@ -43,7 +43,7 @@ func reach_contact(game) -> void:
 func test_systems() -> void:
 	var game := Game.new()
 	game.rng.seed = 1504
-	expect(game.stats(0).health == 600 and game.capacity() == 28,"initial stats and bag")
+	expect(game.stats(0).health == 600 and game.capacity() == 24,"initial stats and bag")
 	expect(not game.active(1) and not game.active(2),"locked initial roster")
 	expect(not game.set_difficulty(true),"hardcore locked")
 	game.s.gold = 100000
@@ -731,20 +731,20 @@ func test_playtest_features() -> void:
 	expect(death.size() == 1 and death[0].data.cause == game.C.MOBS[attacker.species] and death[0].game_seconds >= 29 and death[0].party[0].talents.size() == Game.C.TALENT_COUNT and clears.size() == 2,"journal records killer, global clock, party build and boss victories")
 	game.s.meta.bag = 3
 	game.s.meta.master.bag = 3
-	expect(game.capacity() == 70 and game.bag_tabs() == 1,"original bag progression fills the first tab before opening another")
+	expect(game.capacity() == 54 and game.bag_tabs() == 1,"original bag progression fills the first tab before opening another")
 	game.s.meta.tier3.bag = 1
-	expect(game.capacity() == 91 and game.bag_tabs() == 2,"first higher bag rank opens a partially available second tab")
+	expect(game.capacity() == 72 and game.bag_tabs() == 2,"first higher bag rank opens a partially available second tab")
 	var found: Dictionary = game.s.bag.back()
-	expect(game.move_bag_item(found.id,76),"inventory supports global positions on tab two")
+	expect(game.move_bag_item(found.id,60),"inventory supports global positions on tab two")
 	game.s.meta.tier3.bag = 3
 	game.s.meta.tier4.bag = 3
-	expect(game.capacity() == 210 and game.bag_tabs() == 3,"all upgrades yield three 70-cell tabs")
+	expect(game.capacity() == 162 and game.bag_tabs() == 3,"all upgrades yield three 54-cell tabs")
 	var stamp: int = game.s.stamp
 	expect(store.export_game(game,export_path) == OK and game.s.stamp == stamp,"export writes a detached snapshot without touching the live save clock")
 	var copy := Game.new()
-	expect(store.install(copy,store.read_file(export_path)) and copy.bag_cells()[76].id == found.id and copy.bag_cells()[76].zone == found.zone,"export and import preserve item location and origin")
+	expect(store.install(copy,store.read_file(export_path)) and copy.bag_cells()[60].id == found.id and copy.bag_cells()[60].zone == found.zone,"export and import preserve item location and origin")
 	expect(store.export_game(game,store.path) == ERR_INVALID_PARAMETER,"export cannot overwrite the live save file")
-	var test_sale := copy.sale_price(copy.bag_cells()[76])
+	var test_sale := copy.sale_price(copy.bag_cells()[60])
 	var before_sale: int = copy.s.gold
 	expect(copy.sell_bag([found.id]) == 1 and copy.s.gold-before_sale == test_sale,"sale uses the exact price shown in the tooltip")
 	var original_session: String = game.playtest.session

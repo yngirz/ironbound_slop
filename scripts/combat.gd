@@ -47,8 +47,8 @@ const ENEMY_MOVE_SPEED := 193.0
 const SWEEP_REACH := 16.0
 const FRONT_GAP := 25.0
 const ROUTE_SECTIONS := 5
-const SEAL_DROP_CHANCE := .0012
-const SEAL_PITY_KILLS := 1000
+const SEAL_DROP_CHANCE := .0012 * DROP_FACTOR
+const SEAL_PITY_KILLS := 1493
 const FINAL_BOSS_AREA_SCALE := .65
 const NORMAL_MOB_XP := [8,11,21,42,71,104,151,195,236,165]
 const HARD_MOB_XP := [65,84,106,130,155,183,211,239,258,245]
@@ -1193,11 +1193,13 @@ static func route_position(kills: int, goal: int, looping: bool) -> int:
 static func route_gold_percent(kills: int, goal: int) -> int:
 	return clampi(floori(float(kills)*ROUTE_SECTIONS/goal),0,ROUTE_SECTIONS-1)*5
 
-func wind_runes(hero: int) -> int:
-	var boots := 0
+func wind_runes(hero: int) -> float:
+	var boots := 0.0
 	for item in gear(hero):
-		if item != null and 1 in item.get("runes",[]):
-			boots += 1
+		if item != null:
+			for code in item.get("runes",[]):
+				if code%4 == 1:
+					boots += rune_strength(code)
 	return boots
 
 func hero_move_speed(hero: int) -> float:

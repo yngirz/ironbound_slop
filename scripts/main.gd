@@ -143,6 +143,10 @@ var testing := false
 var tray: Node
 var discord_presence := DiscordPresence.new()
 var pinned := false
+var transparency := 0
+var opacity_pass := ColorRect.new()
+var combat_fx := true
+var synergy_fx := true
 var show_notices := true
 var show_dialogue := true
 const DIALOGUE_SCALE_MIN := 75
@@ -165,6 +169,16 @@ const METER_COLORS := [Color("#fa7779"),Color("#7bdd98"),Color("#81b9ff"),Color(
 const METER_ROWS := [0,4,1,2,3]
 
 func _ready() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 120
+	add_child(overlay)
+	opacity_pass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader := ShaderMaterial.new()
+	shader.shader = preload("res://shaders/window_opacity.gdshader")
+	opacity_pass.material = shader
+	overlay.add_child(opacity_pass)
+	opacity_pass.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	opacity_pass.hide()
 	var offline_report := {}
 	testing = "--ironbound-test" in OS.get_cmdline_user_args()
 	setup_cursors()
@@ -187,6 +201,12 @@ func _ready() -> void:
 	if not testing:
 		var config := ConfigFile.new()
 		if config.load(WINDOW_PREFS) == OK:
+			var monitor := int(config.get_value("window","monitor",-1))
+			if monitor >= 0 and monitor < DisplayServer.get_screen_count():
+				get_window().current_screen = monitor
+			set_transparency(int(config.get_value("window","transparency",0)))
+			combat_fx = config.get_value("window","combat_fx",true) == true
+			synergy_fx = config.get_value("window","synergy_fx",true) == true
 			zoom = clampi(int(config.get_value("window","scale",DEFAULT_ZOOM)),MIN_ZOOM,MAX_ZOOM)
 			taskbar_mode = config.get_value("window","taskbar",false) == true
 			strip_zoom = clampi(int(config.get_value("window","strip_zoom",DEFAULT_ZOOM)),MIN_ZOOM,MAX_ZOOM)
@@ -348,6 +368,8 @@ func construct() -> void:
 	close.tooltip_text = "Свернуть в трей. Для выхода используй меню значка."
 	UI.plate(arena,Rect2(1,43,618,233),UI.INK,UI.GOLD)
 	battle = Battle.new()
+	battle.combat_fx = combat_fx
+	battle.synergy_fx = synergy_fx
 	battle.game = game
 	battle.show_dialogue = show_dialogue
 	battle.dialogue_scale = dialogue_scale/100.0
@@ -1231,6 +1253,10 @@ func set_zoom(percent: int) -> void:
 func save_window_preferences() -> void:
 	if not testing:
 		var config := ConfigFile.new()
+		config.set_value("window","monitor",get_window().current_screen)
+		config.set_value("window","transparency",transparency)
+		config.set_value("window","combat_fx",combat_fx)
+		config.set_value("window","synergy_fx",synergy_fx)
 		config.set_value("window","scale",zoom)
 		config.set_value("window","taskbar",taskbar_mode)
 		config.set_value("window","strip_zoom",strip_zoom)
@@ -1273,6 +1299,19 @@ func set_autostart(enabled: bool) -> bool:
 		return false
 	autostart = enabled
 	return true
+
+func set_transparency(value: int) -> void:
+	transparency = clampi(value,0,75)
+	opacity_pass.visible = transparency > 0
+	opacity_pass.material.set_shader_parameter("opacity",1.0-transparency*.01)
+
+func choose_monitor(index: int) -> void:
+	if index < 0 or index >= DisplayServer.get_screen_count():
+		return
+	get_window().current_screen = index
+	resize_game_window(true)
+	normal_position = get_window().position
+	save_window_preferences()
 
 func screen_area() -> Rect2i:
 	if DisplayServer.get_name() == "headless":
@@ -1410,7 +1449,7 @@ func open_auto_progress() -> void:
 	bot_hint.hide()
 	UI.banner(card,Rect2(23,202,550,32))
 	UI.heading(card,"ЖУРНАЛ  ·  40 ПОСЛЕДНИХ ДЕЙСТВИЙ" if auto_progress.enabled else "ДЕЙСТВИЯ БОТА",Rect2(23,202,550,32),15)
-	var cancel := UI.button(card,"Назад" if auto_progress.enabled else "Отмена",Rect2(24,height-62,266,40),close_auto_progress,17)
+	var cancel := UI.button(card,"‹ Назад" if auto_progress.enabled else "Отмена",Rect2(24,height-62,266,40),close_auto_progress,17)
 	cancel.name = "CancelAutoProgress"
 	cancel.grab_focus()
 	if auto_progress.enabled:

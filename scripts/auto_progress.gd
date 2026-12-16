@@ -23,6 +23,8 @@ var game
 var enabled:= false
 const NEW_TEAM := [C.Expansion.MARTYR,C.Expansion.MAID,C.Expansion.GOLD]
 var prefer_new := true
+const RUNE_RESERVE := [4,3,1]
+var last_rune_drops := []
 var auto_camp := true
 var party_locked:= false
 var mode:= MODE_CAMPAIGN
@@ -71,6 +73,7 @@ func start(combat, log_path:= LOG_PATH) -> void :
 	if enabled:
 		return
 	game = combat
+	last_rune_drops = game.rune_drops.duplicate()
 	journal.start(log_path)
 	enabled = true
 	elapsed = DECISION_INTERVAL
@@ -189,7 +192,54 @@ func tick(delta: float) -> bool:
 	if elapsed < DECISION_INTERVAL:
 		return false
 	elapsed = 0.0
-	return decide()
+	var runes_changed := manage_runes()
+	return decide() or runes_changed
+
+func manage_runes() -> bool:
+	var inserted := 0
+	var returned := 0
+	var excess := 0
+	# Recover only stones installed by this bot when a better item replaced it.
+	for item: Dictionary in game.s.bag:
+		if item.get("pinned",false) or not item.has("botRunes"):
+			continue
+		for k in item.botRunes.duplicate():
+			if game.remove_rune(item.id,item.runes.find(k)):
+				returned += 1
+	var party: Array = game.s.partySlots.slice(0,game.party_capacity()).filter(game.available)
+	# Give each role first pick of its primary stat before spending spare stones.
+	for priority in 4:
+		for hero: int in party:
+			var roles: Array = C.HERO_ROLE_TAGS[hero]
+			var order := [3,0,1,2] if "tank" in roles else ([0,3,1,2] if "support" in roles else [2,0,1,3])
+			var kind := int(order[priority])
+			for item in game.gear(hero):
+				var code := kind+8
+				while code >= 0 and (code >= game.s.runeStock.size() or game.s.runeStock[code] <= 0):
+					code -= 4
+				if code < 0:
+					break
+				if item == null or item.get("pinned",false) or game.sockets(item) <= item.get("runes",[]).size():
+					continue
+				if game.socket_rune(item.id,code):
+					if not item.has("botRunes"):
+						item.botRunes = []
+					item.botRunes.append(code)
+					inserted += 1
+	for k in mini(last_rune_drops.size(),game.s.runeStock.size()):
+		var found := maxi(0,game.rune_drops[k]-last_rune_drops[k])
+		var spare := mini(found,maxi(0,game.s.runeStock[k]-RUNE_RESERVE[floori(k/4.0)]))
+		game.s.runeStock[k] -= spare
+		excess += spare
+	last_rune_drops = game.rune_drops.duplicate()
+	if excess:
+		game.s.gold += excess*100
+		game.changed()
+	if inserted + returned + excess == 0:
+		return false
+	game.apply_inventory_sort()
+	note("runes","Руны · вставлено %d, снято %d" % [inserted,returned],"Запас до 8 каждого вида. Продано лишних за %d золота." % (excess*100))
+	return true
 
 func decide() -> bool:
 	var now:= float(game.s.activeTime)

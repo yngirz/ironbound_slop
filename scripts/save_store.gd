@@ -105,14 +105,18 @@ func clean_item(raw: Variant, hero: int, slot: int = -1) -> Variant:
 	if raw.get("runes") is Array:
 		var stones := []
 		for value in raw.runes.slice(0,Progress.sockets(item)):
-			if (value is int or value is float) and value >= 0 and value < Progress.RUNE_NAMES.size() and value == int(value) and int(value) not in stones:
+			if (value is int or value is float) and value >= 0 and value < Progress.RUNE_COUNT and value == int(value) and not Progress.rune_used(stones,int(value)):
 				stones.append(int(value))
 		if not stones.is_empty():
 			item.runes = stones
+			if raw.get("botRunes") is Array:
+				var automatic := stones.filter(func(k): return k in raw.botRunes)
+				if not automatic.is_empty():
+					item.botRunes = automatic
 	if raw.get("pinned") is bool and raw.pinned:
 		item["pinned"] = true
 	if hero < 0:
-		item.cell = clampi(safe_number(raw.get("cell"),-1),-1,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT-1)
+		item.cell = clampi(safe_number(raw.get("cell"),-1),-1,Progress.BAG_SAVE_LIMIT-1)
 	return item
 
 func migrate_route_kills(kills: int, stage: int, hardcore: bool, looping: bool, saved_version: int) -> int:
@@ -270,21 +274,21 @@ func install(game, raw: Dictionary) -> bool:
 	restore_talents(data,raw)
 	for resource in ["fragments","catalysts","runeStock"]:
 		data[resource] = clean_array(raw.get(resource),data[resource])
-		for quality in range(4):
+		for quality in data[resource].size():
 			data[resource][quality] = clampi(data[resource][quality],0,1_000_000_000)
 	data.bagSortMode = clampi(int(data.bagSortMode),0,2)
 	var unsorted: Variant = raw.get("bagUnsortedCells")
 	if unsorted is Dictionary:
-		for key in unsorted.keys().slice(0,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT):
+		for key in unsorted.keys().slice(0,Progress.BAG_SAVE_LIMIT):
 			var cell := int(safe_number(unsorted[key],-1))
-			if key is String and cell >= 0 and cell < Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT:
+			if key is String and cell >= 0 and cell < Progress.BAG_SAVE_LIMIT:
 				data.bagUnsortedCells[key] = cell
 	var supply_slots: Variant = raw.get("supplySlots")
 	if supply_slots is Dictionary:
-		for key in ["seal","fragments0","fragments1","fragments2","fragments3","catalysts0","catalysts1","catalysts2","catalysts3"]:
+		for key in ["seal","fragments0","fragments1","fragments2","fragments3","catalysts0","catalysts1","catalysts2","catalysts3"] + range(Progress.RUNE_COUNT).map(func(k): return "rune%d" % k):
 			if supply_slots.get(key) is Array:
-				data.supplySlots[key] = supply_slots[key].slice(0,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT).map(
-					func(cell): return clampi(safe_number(cell,-1),-1,Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT-1))
+				data.supplySlots[key] = supply_slots[key].slice(0,Progress.BAG_SAVE_LIMIT).map(
+					func(cell): return clampi(safe_number(cell,-1),-1,Progress.BAG_SAVE_LIMIT-1))
 	for key in Progress.POINT_KEYS+Progress.XP_KEYS+["gold","kills","seals","total","sealMeter","time","activeTime","rest"]:
 		data[key] = maxi(0,data[key]) if data[key] is int else maxf(0,data[key])
 	data.petMobKills = clampi(data.petMobKills,0,300)
@@ -375,7 +379,7 @@ func install(game, raw: Dictionary) -> bool:
 			if item != null and not visited.has(item.id):
 				data.bag.append(item)
 				visited[item.id] = true
-			if data.bag.size() >= Progress.BAG_TAB_SIZE*Progress.BAG_TAB_LIMIT:
+			if data.bag.size() >= Progress.BAG_SAVE_LIMIT:
 				break
 	if (not data.done or data.abyssActive) and data.rest <= 0:
 		if raw.get("enemies") is Array:

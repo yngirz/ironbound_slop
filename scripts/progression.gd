@@ -35,8 +35,10 @@ const BOSS_RARITY := [1.0,1.0,.32,.08]
 const HIGH_RARITY_THRESHOLDS := [1.875,.875,.375,.125,0.]
 const RARITY_POWER := [1.0,1.5,2.0,2.5,3.5,4.8,6.5]
 const EQUIPMENT_DROP_SCALE := 1.0/3.0
-const EQUIPMENT_DROP_REDUCTION := .375
-const BAG_TAB_SIZE := 70
+const DROP_FACTOR := .67
+const EQUIPMENT_DROP_REDUCTION := .375 * DROP_FACTOR
+const BAG_TAB_SIZE := 54
+const BAG_SAVE_LIMIT := 210 # Older inventories may need a temporary fourth tab.
 const BAG_TAB_LIMIT := 3
 const STACK_LIMIT := 99
 const SUPPLY_TYPES := ["fragments","catalysts"]
@@ -104,7 +106,7 @@ static func fresh() -> Dictionary:
 		"talentPointsSpent":filled(C.HERO_IDS.size(),0),
 		"skills":filled(5,0), "knightExtra":filled(3,0), "priestSkills":filled(8,0), "gunnerSkills":filled(8,0),
 		"gear":filled(8,null), "priestGear":filled(8,null), "gunnerGear":filled(8,null), "bag":[], "bagSortByType":false, "bagSortMode":2, "bagUnsortedCells":{},
-		"runeStock":filled(RUNE_NAMES.size(),0), "fragments":filled(4,0), "catalysts":filled(4,0), "supplySlots":{},
+		"runeStock":filled(RUNE_COUNT,0), "fragments":filled(4,0), "catalysts":filled(4,0), "supplySlots":{},
 		"hp":600.0, "priestHP":420.0, "gunnerHP":480.0, "enemy":null, "enemies":[], "cycle":0.0, "rest":0.0,
 		"attempt":false, "attack":0.0, "enemyAttack":0.0, "hits":0, "time":0.0, "activeTime":0.0,
 		"auto":true, "done":false, "paused":false, "logs":["Путь начинается."],
@@ -421,7 +423,7 @@ func stats(hero: int) -> Dictionary:
 	for item in gear(hero):
 		if item != null:
 			for kind in item.get("runes",[]):
-				rune_counts[kind] += 1
+				rune_counts[kind%4] += rune_strength(kind)
 			var values := item_stats(item, hero)
 			for key in values:
 				result[key] += values[key]
@@ -846,16 +848,18 @@ func buy_legacy(key: String, tier: int) -> bool:
 	return true
 
 func capacity() -> int:
-	return 28+7*mini(3,s.meta.bag)+7*mini(3,master("bag"))+[0,21,45,70][legacy_rank("bag",2)]+[0,21,45,70][legacy_rank("bag",3)]
+	return 24+5*mini(3,s.meta.bag)+5*mini(3,master("bag"))+[0,18,36,54][legacy_rank("bag",2)]+[0,18,36,54][legacy_rank("bag",3)]
 
 func bag_tabs() -> int:
-	return clampi(ceili(float(maxi(capacity(),used()))/BAG_TAB_SIZE),1,BAG_TAB_LIMIT)
+	return clampi(ceili(float(maxi(capacity(),used()))/BAG_TAB_SIZE),1,4)
 
 static func stack_count(quantity: int) -> int:
 	return ceili(maxi(0,quantity)/float(STACK_LIMIT))
 
 func used() -> int:
 	var count: int = s.bag.size()+stack_count(s.seals)
+	for amount in s.runeStock:
+		count += stack_count(amount)
 	for trade: Dictionary in s.friend_trades.values():
 		if trade.state == "out":
 			count += 1
@@ -873,13 +877,15 @@ func seal_cell() -> int:
 
 func supply_entries() -> Array[Dictionary]:
 	var groups := {"seal":s.seals}
+	for code in s.runeStock.size():
+		groups["rune%d" % code] = s.runeStock[code]
 	for kind in SUPPLY_TYPES:
 		for quality in range(4):
 			groups["%s%d" % [kind,quality]] = s[kind][quality]
 	var entries: Array[Dictionary] = []
 	for group: String in groups:
 		var quantity: int = groups[group]
-		var count := mini(stack_count(quantity),BAG_TAB_SIZE*BAG_TAB_LIMIT)
+		var count := mini(stack_count(quantity),BAG_SAVE_LIMIT)
 		var positions: Array = s.supplySlots.get(group,[])
 		if count == 0:
 			s.supplySlots.erase(group)
@@ -891,6 +897,9 @@ func supply_entries() -> Array[Dictionary]:
 		s.supplySlots[group] = positions
 		var kind: String = group if group == "seal" else group.substr(0,group.length()-1)
 		var quality := 0 if kind == "seal" else int(group.right(1))
+		if group.begins_with("rune"):
+			kind = "rune"
+			quality = int(group.trim_prefix("rune"))
 		for stack in range(count):
 			entries.append({"kind":kind,"q":quality,"group":group,"stack":stack,
 				"count":mini(STACK_LIMIT,quantity-stack*STACK_LIMIT),"cell":int(positions[stack])})
@@ -1104,19 +1113,42 @@ func bag_item_by_id(id: String) -> Dictionary:
 
 const RUNE_NAMES := ["Искра","Буря","Кровь","Гранит"]
 const RUNE_COLORS := [Color("#ffce48"),Color("#47ecff"),Color("#ff4768"),Color("#76ed92")]
-const RUNE_TEXT := ["Скорость атаки +2%","Скорость бега +4%","Урон +2%","Броня +3%"]
-const RUNE_MOB := .0005
-const RUNE_BOSS := .01
+const RUNE_COUNT := 12
+const RUNE_GRADES := ["Редкая","Эпическая","Легендарная"]
+
+static func rune_strength(code: int) -> float:
+	return 1.0+.5*floori(code/4.0)
+
+static func rune_label(code: int) -> String:
+	return RUNE_GRADES[floori(code/4.0)]+" · "+RUNE_NAMES[code%4]
+
+static func rune_text(code: int) -> String:
+	var stat: String = ["Скорость атаки","Скорость бега","Урон","Броня"][code%4]
+	return stat+" +"+str([2,4,2,3][code%4]*rune_strength(code)).replace(".",",")+"%"
+
+static func rune_used(stones: Array, code: int) -> bool:
+	return stones.any(func(k): return k%4 == code%4)
+
+const RUNE_MOB := .0005 * DROP_FACTOR
+const RUNE_BOSS := .01 * DROP_FACTOR
 
 static func sockets(item: Dictionary) -> int:
 	return clampi(int(item.q)-C.LEGENDARY,0,3)
 
+var rune_drops := filled(RUNE_COUNT,0)
+
 func roll_rune(boss: bool) -> void:
 	if rng.randf() >= (RUNE_BOSS if boss else RUNE_MOB):
 		return
-	var kind := rng.randi_range(0,RUNE_NAMES.size()-1)
+	var roll := rng.randf()
+	var kind := rng.randi_range(0,3) + (8 if roll < .05 else (4 if roll < .25 else 0))
+	if s.runeStock[kind]%STACK_LIMIT == 0 and used() >= capacity():
+		log_entry("Нет места для руны «%s»" % rune_label(kind))
+		return
 	s.runeStock[kind] += 1
-	var text := "Найдена руна «%s» · %s" % [RUNE_NAMES[kind],RUNE_TEXT[kind]]
+	apply_inventory_sort()
+	rune_drops[kind] += 1
+	var text := "Найдена руна «%s» · %s" % [rune_label(kind),rune_text(kind)]
 	log_entry(text)
 	if not offline:
 		last_notice = text
@@ -1135,10 +1167,10 @@ func rune_item(id: String) -> Dictionary:
 
 func socket_rune(id: String, kind: int) -> bool:
 	var item := rune_item(id)
-	if item.is_empty() or kind < 0 or kind >= RUNE_NAMES.size():
+	if item.is_empty() or kind < 0 or kind >= s.runeStock.size():
 		return false
 	var stones: Array = item.get("runes",[])
-	if stones.size() >= sockets(item) or kind in stones or s.runeStock[kind] <= 0:
+	if stones.size() >= sockets(item) or rune_used(stones,kind) or s.runeStock[kind] <= 0:
 		return false
 	s.runeStock[kind] -= 1
 	stones.append(kind)
@@ -1151,7 +1183,15 @@ func remove_rune(id: String, index: int) -> bool:
 	var stones: Array = item.get("runes",[])
 	if index < 0 or index >= stones.size():
 		return false
-	s.runeStock[stones.pop_at(index)] += 1
+	var kind := int(stones[index])
+	if s.runeStock[kind]%STACK_LIMIT == 0 and used() >= capacity():
+		return false
+	stones.remove_at(index)
+	s.runeStock[kind] += 1
+	if item.has("botRunes"):
+		item.botRunes.erase(kind)
+		if item.botRunes.is_empty():
+			item.erase("botRunes")
 	if stones.is_empty():
 		item.erase("runes")
 	changed()

@@ -740,6 +740,9 @@ func kneel(hero:int,x:float,age:float,tint:Color) -> void:
 				var index:=hero-10
 				draw_texture_rect_region(KNEEL,Rect2(x-40,51,80,50),Rect2(index%4*160,index/4*100,160,100),tint)
 
+var combat_fx := true
+var synergy_fx := true
+
 func _draw() -> void:
 	if game == null:
 		return
@@ -769,7 +772,8 @@ func _draw() -> void:
 		draw_enemy(state)
 	draw_fading_enemies()
 	draw_pet()
-	draw_synergy_field()
+	if synergy_fx:
+		draw_synergy_field()
 	var curse_time:=chain_time()
 	if curse_time>0:
 		if game.active(21) and state.aureliaHP>0:
@@ -838,8 +842,9 @@ func _draw() -> void:
 	draw_hero_aura(game.heal_fx_target,fight.heal,.82,Color("#6dff89"))
 	draw_hero_aura(state.blessTarget,fight.blessing,.70,Color("#ffab3a"))
 	draw_hero_aura(C.ASSASSIN,fight.assassin_dodge,.6,Color("#be93ee"))
-	draw_combat_moments()
-	ExpansionVFX.sustain(self,game,visual_time)
+	if combat_fx:
+		draw_combat_moments()
+		ExpansionVFX.sustain(self,game,visual_time)
 	for foe: Dictionary in state.enemies:
 		var x := enemy_x(foe)
 		if x > -14.0 and x < 334.0:

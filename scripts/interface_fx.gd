@@ -93,6 +93,9 @@ func burst(point: Vector2, tint: Color, count: int, duration: float, skill := -1
 	bursts.append({"point":point,"tint":tint,"count":count,"duration":duration,"age":0.0,"skill":skill,"rect":rect})
 
 
+static func trade_delay(index: int, count: int) -> float:
+	return index * minf(.043,1.05/maxi(1,count-1))
+
 func trade(items: Array[Dictionary], coin: Texture2D, salvage: bool) -> void:
 	if suspended or items.is_empty():
 		return
@@ -252,7 +255,7 @@ func draw_burst(event: Dictionary) -> void:
 func draw_trade(order: Dictionary) -> void:
 	for i in range(order.items.size()):
 		var item: Dictionary = order.items[i]
-		var time := float(order.age)-i*.043
+		var time := float(order.age)-trade_delay(i,order.items.size())
 		if time < 0 or time >= .68:
 			continue
 		var t := time/.68

@@ -8,7 +8,7 @@ const CRAFT_ICON = preload("res://assets/workshop_craft.png")
 const CATALYST_ICON = preload("res://assets/workshop_catalyst.png")
 const TITLES := ["Разбор","Магазин","Крафт"]
 const ICONS := [SALVAGE_ICON,MARKET_ICON,CRAFT_ICON]
-const PAGE_SIZE := 60
+const PAGE_SIZE := 45
 enum { SALVAGE, MARKET, CRAFT, MARKET_GEAR, SALE }
 
 var pages
@@ -59,7 +59,7 @@ func draw_item_selection(sale: bool) -> void:
 	quick_select("Все редкие",1,320,sale)
 	UI.button(self,"Снять выбор",Rect2(452,74,153,27),func(): selected.clear(); pages.refresh(true),14).disabled = selected.is_empty()
 	for i in range(PAGE_SIZE):
-		var area := Rect2(14+i%10*60,108+floori(i/10.0)*53,52,52)
+		var area := Rect2(16+i%9*66,108+floori(i/9.0)*64,60,60)
 		var offset := current*PAGE_SIZE+i
 		if offset >= bag.size():
 			UI.plate(self,area,UI.SOFT_INK,Color("#5c4039"),1)
@@ -128,14 +128,14 @@ func draw_selection_item(item: Dictionary, area: Rect2, sale: bool, selected: Di
 	cell.add_theme_stylebox_override("normal",UI.bag_background(color,2))
 	UI.bag_hover(cell)
 	cell.add_theme_stylebox_override("hover",UI.stone_box(UI.WINE,color,2))
-	UI.gear_art(cell,app.gear_icon(hero,item.slot,item),Rect2(2,2,48,37),true)
-	pages.draw_sockets(cell,item,Vector2(4,23),9)
+	UI.gear_art(cell,app.gear_icon(hero,item.slot,item),Rect2(2,2,56,46),true)
+	pages.draw_sockets(cell,item,Vector2(5,25),14)
 	if selected.has(item.id):
-		var overlay := UI.plate(cell,Rect2(0,0,52,52),Color("#8d291f9e") if sale else Color("#8d411e9e"),UI.GOLD,3)
+		var overlay := UI.plate(cell,Rect2(0,0,60,60),Color("#8d291f9e") if sale else Color("#8d411e9e"),UI.GOLD,3)
 		overlay.name = "SaleOverlay" if sale else "SalvageMarked"
 	if locked:
 		UI.strong(UI.label(cell,"★",Rect2(3,2,19,18),15,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
-	UI.strong(UI.label(cell,"+%d" % item.power,Rect2(3,34,46,15),12,color,HORIZONTAL_ALIGNMENT_RIGHT))
+	UI.strong(UI.label(cell,"+%d" % item.power,Rect2(3,42,54,15),12,color,HORIZONTAL_ALIGNMENT_RIGHT))
 
 func draw_market() -> void:
 	UI.label(self,"Катализаторы для крафта и печати призыва.",Rect2(14,38,594,27),16,UI.TEXT)

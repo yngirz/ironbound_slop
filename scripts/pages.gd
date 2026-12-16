@@ -35,7 +35,7 @@ const MAP_EMBLEMS := [
 	Rect2(1260,142,166,172),
 ]
 const GEAR_HEIGHT := 536
-const BAG_CELL_SIZE := 52
+const BAG_CELL_SIZE := 60
 const TALENT_HERO_NAMES := {C.GUNNER:"Стрелок",C.SUCCUBUS:"Суккуб",C.RUNEMAGE:"Руновед"}
 const Wardrobe = preload("res://scripts/wardrobe.gd")
 const LEGACY_JEWELS = preload("res://assets/legacy_jewels.png")
@@ -183,7 +183,7 @@ func refresh(force := false) -> void:
 					fields.append(data.gold >= game.talent_price(game.selected,index))
 			2:
 				if workshop_mode < 0:
-					fields = [bag_log,log_page,data.logs if bag_log else data.bag,data.seals,data.fragments,data.catalysts,data.supplySlots,data.auto,game.selected,game.capacity(),game.gear(game.selected),bag_tab]
+					fields = [bag_log,log_page,data.logs if bag_log else data.bag,data.seals,data.fragments,data.catalysts,data.supplySlots,data.runeStock,data.auto,game.selected,game.capacity(),game.gear(game.selected),bag_tab]
 				else:
 					fields = workshop_refresh_fields()
 			3: fields = [data.stage,data.frontier,data.done,data.hardcore,data.hell,data.hardcoreUnlocked,data.cleared,viewed,difficulty_open,data.abyss,data.abyssActive,data.abyssWave,data.abyssBest,game.abyss_unlocked(),data.worldEventHour,data.worldEventZone,data.worldEventKind,game.event_minutes_left()]
@@ -416,7 +416,7 @@ func item_card_data(item: Dictionary, hero: int) -> Dictionary:
 		var rows := []
 		for i in Progression.sockets(item):
 			var k := int(stones[i]) if i < stones.size() else -1
-			rows.append({"key":"rune","name":Progression.RUNE_NAMES[k] if k >= 0 else "Пусто","value":Progression.RUNE_TEXT[k] if k >= 0 else "◇","color":Progression.RUNE_COLORS[k] if k >= 0 else UI.DIM,"delta":"","delta_color":UI.DIM})
+			rows.append({"key":"rune","name":Progression.rune_label(k) if k >= 0 else "Пусто","value":Progression.rune_text(k) if k >= 0 else "◇","color":Progression.RUNE_COLORS[k%4] if k >= 0 else UI.DIM,"delta":"","delta_color":UI.DIM})
 		groups.append({"name":"Гнёзда рун","rows":rows})
 	var source := "Локация %d" % zone if zone > 0 else "Без источника"
 	match item.get("origin",""):
@@ -569,7 +569,7 @@ func draw_gear() -> void:
 		if item != null:
 			var color: Color = C.RARITY_COLORS[item.q]
 			UI.gear_rarity_glow(button,Vector2(96,88),item.q)
-			draw_sockets(button,item,Vector2(6,14),12,true)
+			draw_sockets(button,item,Vector2(5,12),16,true)
 			UI.strong(UI.label(button,"+%d" % item.power,Rect2(34,3,55,17),12,color,HORIZONTAL_ALIGNMENT_RIGHT))
 
 func more_stats(show_more: bool) -> void:
@@ -707,7 +707,7 @@ func draw_slot() -> void:
 	UI.banner(content,Rect2(8,1,604,39))
 	UI.heading(content,"%s  /  %s" % [C.SHORT[hero],C.slot_name(hero,slot)],Rect2(16,1,451,39),17)
 	app.add_window_drag_handle(content,Rect2(8,1,459,39))
-	UI.button(content,"Назад",Rect2(473,6,127,29),close_slot,15)
+	UI.button(content,"‹ Назад",Rect2(473,6,127,29),close_slot,15)
 	var old: Variant = game.gear(hero)[slot]
 	var items: Array = game.s.bag.filter(func(item): return item.slot == slot and game.compatible(item,hero))
 	items.sort_custom(func(a,b): return a.power > b.power if a.power != b.power else a.q > b.q)
@@ -736,7 +736,7 @@ func draw_slot() -> void:
 		UI.gear_button(button,C.RARITY_COLORS[item.q],true)
 		UI.gear_art(button,app.gear_icon(hero,slot,item),Rect2(16,6,56,52),true)
 		UI.strong(UI.label(button,"+%d" % item.power,Rect2(2,58,84,24),17,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER))
-		draw_sockets(button,item,Vector2(5,12),11,true)
+		draw_sockets(button,item,Vector2(5,8),14,true)
 		if chosen == item:
 			button.add_theme_stylebox_override("normal",UI.stone_box(UI.WINE,UI.GOLD,2))
 	if maximum_page > 0:
@@ -919,10 +919,7 @@ func draw_bag() -> void:
 		workshop.draw(workshop_mode)
 		return
 	head("СОКРОВИЩНИЦА")
-	var total := 0
-	for count in game.s.runeStock:
-		total += int(count)
-	UI.button(content,"Руны · %d" % total,Rect2(486,5,120,28),func(): open_runes(""),14)
+
 	for i in range(2):
 		var tab := UI.button(content,["Сумка","Журнал"][i],Rect2(10+i*302,38,298,31),func(): set_log(i == 1),16,app.icon(["item6","ui_legacy"][i]))
 		tab.name = "LogTab" if i == 1 else "BagTab"
@@ -941,15 +938,15 @@ func draw_bag() -> void:
 	UI.strong(UI.label(content,summary,Rect2(171,69,304,22),15,C.COLORS.damage if full else UI.DIM,HORIZONTAL_ALIGNMENT_RIGHT))
 	var sort_button := UI.button(content,"Сортировка ▾",Rect2(483,69,123,22),open_inventory_sort,13)
 	sort_button.name = "InventorySort"
-	for tab in range(game.BAG_TAB_LIMIT):
-		var button := UI.button(content,["I","II","III"][tab],Rect2(14+tab*52,70,46,20),func(): select_bag_tab(tab),13)
+	for tab in range(maxi(game.BAG_TAB_LIMIT,game.bag_tabs())):
+		var button := UI.button(content,["I","II","III","IV"][tab],Rect2(14+tab*39,70,36,20),func(): select_bag_tab(tab),13)
 		button.name = "InventoryTab%d" % tab
 		button.toggle_mode = true
 		button.set_pressed_no_signal(tab == bag_tab)
 		button.disabled = tab >= game.bag_tabs()
 		if game.s.bag.any(func(item): return item.get("new",false) and floori(float(item.get("cell",-1))/game.BAG_TAB_SIZE) == tab):
-			UI.new_item_badge(button,Rect2(31,2,13,14))
-		button.tooltip_text = "Открывается в Наследии → Сумка" if button.disabled else "Вкладка сумки · 70 ячеек"
+			UI.new_item_badge(button,Rect2(22,2,13,14))
+		button.tooltip_text = "Открывается в Наследии → Сумка" if button.disabled else "Вкладка сумки · 54 ячейки"
 		button.set_drag_forwarding(func(_position): return null,
 			func(_position,data): return tab != bag_tab and can_drop_bag_item(data,first_free_tab_cell(tab)),
 			func(_position,data):
@@ -961,10 +958,11 @@ func draw_bag() -> void:
 	var cells: Dictionary = game.bag_cells()
 	for slot_index in range(game.BAG_TAB_SIZE):
 		var index: int = bag_tab*game.BAG_TAB_SIZE+slot_index
-		var area := Rect2(14+slot_index%10*60,92+floori(slot_index/10.0)*53,BAG_CELL_SIZE,BAG_CELL_SIZE)
+		var area := Rect2(16+slot_index%9*66,94+floori(slot_index/9.0)*64,BAG_CELL_SIZE,BAG_CELL_SIZE)
 		if cells.has(index):
 			var entry: Dictionary = cells[index]
 			match entry.get("kind",""):
+				"rune": draw_bag_rune(area,index,entry)
 				"seal": draw_bag_seal(area,index,entry)
 				"fragments","catalysts": draw_bag_supply(area,index,entry)
 				_: draw_bag_item(entry,area,index)
@@ -1062,8 +1060,8 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	UI.picture(cell,art,Rect2(Vector2(3,3),area.size-Vector2(6,6)),TextureRect.STRETCH_KEEP_ASPECT_COVERED).name = "ItemArt"
 	if item.q == C.VOID:
 		UI.gear_rarity_glow(cell,area.size,item.q)
-	UI.plate(cell,Rect2(3,33,width,16),Color("#160e19d6"),Color.TRANSPARENT,0)
-	UI.strong(UI.label(cell,"+%d" % item.power,Rect2(4,33,width-4,17),13,color,HORIZONTAL_ALIGNMENT_RIGHT))
+	UI.plate(cell,Rect2(3,41,width,16),Color("#160e19d6"),Color.TRANSPARENT,0)
+	UI.strong(UI.label(cell,"+%d" % item.power,Rect2(4,41,width-4,17),13,color,HORIZONTAL_ALIGNMENT_RIGHT))
 	if pinned:
 		var outline := UI.plate(cell,Rect2(Vector2.ZERO,area.size),Color.TRANSPARENT,UI.GOLD,3)
 		outline.name = "PinnedOutline"
@@ -1072,7 +1070,7 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	if item.get("new",false):
 		UI.new_item_badge(cell,Rect2(area.size.x-18,2,16,15))
 		cell.mouse_entered.connect(func(): acknowledge_bag_item(item,cell),CONNECT_ONE_SHOT)
-	draw_sockets(cell,item,Vector2(4,22),9)
+	draw_sockets(cell,item,Vector2(5,25),14)
 	add_bag_drag(cell,index,"item",item.id,art)
 
 func acknowledge_bag_item(item: Dictionary, cell: Control) -> void:
@@ -1110,13 +1108,57 @@ func bag_menu_frame(anchor: Vector2, height: int) -> Panel:
 	UI.reveal(frame)
 	return frame
 
+const RUNE_ART := [preload("res://assets/rune_spark.svg"),preload("res://assets/rune_storm.svg"),preload("res://assets/rune_blood.svg"),preload("res://assets/rune_granite.svg")]
+
+func draw_bag_rune(area: Rect2, index: int, entry: Dictionary) -> void:
+	var code := int(entry.q)
+	var color: Color = C.RARITY_COLORS[1+floori(code/4.0)]
+	var cell = make_bag_cell(area,color)
+	cell.name = "RuneCell%d" % index
+	cell.set_meta("inventory_motion_key",game.inventory_entry_key(entry))
+	cell.add_theme_stylebox_override("panel",UI.bag_background(color,3))
+	cell.tooltip_text = game.rune_label(code)
+	cell.tip = "[b]Руна «%s»[/b]\n%s\nПКМ · Выбрать предмет" % [UI.colored(game.rune_label(code),color),game.rune_text(code)]
+	UI.picture(cell,RUNE_ART[code%4],Rect2(5,3,50,50))
+	UI.strong(UI.label(cell,"×%d" % entry.count,Rect2(4,38,51,18),14,color,HORIZONTAL_ALIGNMENT_RIGHT))
+	cell.context_pressed.connect(func(_point): select_rune_target(code))
+	add_bag_drag(cell,index,"rune","",RUNE_ART[code%4])
+
+func popup_list(frame: Control, y: int, height: int) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UI.put(frame,scroll,Rect2(12,y,294,height))
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	return list
+
+func select_rune_target(code: int) -> void:
+	var frame := bag_menu_frame(Vector2(147,50),408)
+	UI.heading(frame,game.rune_label(code),Rect2(8,9,260,32),17)
+	UI.button(frame,"×",Rect2(274,11,30,30),close_detail_popup,19)
+	UI.label(frame,game.rune_text(code)+" · Выбери предмет",Rect2(12,46,294,29),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)
+	var list := popup_list(frame,83,310)
+	for hero in [game.selected]+game.s.partySlots.filter(func(h): return h >= 0 and h != game.selected)+[-1]:
+		var pieces: Array = game.s.bag if hero < 0 else game.gear(hero)
+		for item in pieces:
+			if item == null or game.sockets(item) <= item.get("runes",[]).size() or game.rune_used(item.get("runes",[]),code):
+				continue
+			var title: String = ("Сумка" if hero < 0 else C.SHORT[hero])+" · "+item.name
+			var row := UI.button(list,title,Rect2(0,0,270,42),func(): edit_rune(item.id,code,false),14)
+			row.custom_minimum_size = Vector2(0,42)
+			row.clip_text = true
+			app.hover_hint.bind_text(row,title)
+	if list.get_child_count() == 0:
+		UI.label(list,"Нет подходящих свободных гнёзд",Rect2(0,0,270,40),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+
 func draw_sockets(parent: Control, item: Dictionary, start: Vector2, side: int, vertical := false) -> void:
 	var stones: Array = item.get("runes",[])
 	for i in Progression.sockets(item):
 		var pos := start + (Vector2.DOWN if vertical else Vector2.RIGHT)*i*(side+2)
 		var k := int(stones[i]) if i < stones.size() else -1
-		var tint: Color = Progression.RUNE_COLORS[k] if k >= 0 else Color("#bc9a67")
-		var hole := UI.plate(parent,Rect2(pos,Vector2.ONE*side),Color("#110b14"),tint,1)
+		var tint: Color = Progression.RUNE_COLORS[k%4] if k >= 0 else Color("#bc9a67")
+		var hole := UI.plate(parent,Rect2(pos,Vector2.ONE*side),Color("#110b14"),tint,2)
 		hole.name = "Socket%d" % i
 		if k >= 0:
 			var gem := ColorRect.new()
@@ -1142,27 +1184,38 @@ func open_runes(id: String) -> void:
 		UI.label(frame,item.name,Rect2(10,48,298,23),14,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER)
 		for i in count:
 			var k := int(stones[i]) if i < stones.size() else -1
-			var hole := UI.button(frame,"◇" if k < 0 else ["✦","≈","♦","◆"][k],Rect2(159-count*25+i*50+4,77,42,42),func(): edit_rune(id,i,true),21)
+			var hole := UI.button(frame,"◇" if k < 0 else "",Rect2(159-count*25+i*50+4,77,42,42),func(): edit_rune(id,i,true),21)
 			hole.disabled = k < 0
 			if k >= 0:
-				hole.add_theme_color_override("font_color",Progression.RUNE_COLORS[k])
+				UI.picture(hole,RUNE_ART[k%4],Rect2(3,3,36,36))
+				var full: bool = game.s.runeStock[k]%game.STACK_LIMIT == 0 and game.used() >= game.capacity()
+				hole.disabled = full
+				app.hover_hint.bind_text(hole,game.rune_label(k)+" · "+game.rune_text(k)+(" · Освободи место в сумке" if full else ""))
 		UI.label(frame,"Нажми на руну в гнезде, чтобы вынуть",Rect2(6,122,306,23),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		UI.label(frame,"Открой вещь в отряде или нажми ПКМ\nпо ней в сумке и выбери «Руны».\nБожественный · 1   Запредельный · 2\nПустотный · 3",Rect2(9,48,300,95),14,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
-	for k in Progression.RUNE_NAMES.size():
-		var y := 148+k*50
-		var color: Color = Progression.RUNE_COLORS[k]
-		var row := UI.button(frame,"",Rect2(12,y,294,46),func(): edit_rune(id,k,false))
+	var list := popup_list(frame,148,200)
+	for k in range(game.s.runeStock.size()-1,-1,-1):
+		if game.s.runeStock[k] <= 0:
+			continue
+		var color: Color = C.RARITY_COLORS[1+floori(k/4.0)]
+		var row := UI.button(list,"",Rect2(0,0,272,46),func(): edit_rune(id,k,false))
 		row.name = "Rune%d" % k
-		row.disabled = stones.size() >= count or k in stones or game.s.runeStock[k] <= 0
-		UI.strong(UI.label(row,Progression.RUNE_NAMES[k],Rect2(12,2,188,20),15,color))
-		UI.label(row,Progression.RUNE_TEXT[k],Rect2(12,21,206,21),14,UI.TEXT)
-		UI.label(row,"×%d  %s" % [game.s.runeStock[k],"✓" if k in stones else ("+" if not row.disabled else "")],Rect2(201,6,79,34),16,color,HORIZONTAL_ALIGNMENT_RIGHT)
-	UI.label(frame,"Шанс за бой · 0,05%   Босс · 1%\nОдна руна каждого вида на вещь",Rect2(6,351,306,44),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+		row.custom_minimum_size = Vector2(0,46)
+		row.disabled = stones.size() >= count or game.rune_used(stones,k)
+		UI.picture(row,RUNE_ART[k%4],Rect2(3,3,40,40))
+		UI.strong(UI.label(row,game.rune_label(k),Rect2(45,2,193,20),14,color))
+		UI.label(row,game.rune_text(k),Rect2(45,21,198,21),14,UI.TEXT)
+		UI.label(row,"×%d" % game.s.runeStock[k],Rect2(229,6,40,34),15,color,HORIZONTAL_ALIGNMENT_RIGHT)
+	if list.get_child_count() == 0:
+		UI.label(list,"В сумке пока нет рун",Rect2(0,0,270,40),15,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(frame,"Шанс за бой · 0,0335%   Босс · 0,67%\nОдна руна каждого вида на вещь",Rect2(6,351,306,44),13,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
+
 
 func edit_rune(id: String, index: int, remove: bool) -> void:
 	var success: bool = game.remove_rune(id,index) if remove else game.socket_rune(id,index)
 	if success:
+		game.apply_inventory_sort()
 		app.commit()
 		refresh(true)
 	open_runes(id)
@@ -1287,7 +1340,7 @@ func drag_bag_item(control: Control, cell: int, kind: String, id: String, art: T
 	return {"kind":kind,"bag_item":id,"cell":cell}
 
 func can_drop_bag_item(data: Variant, cell: int) -> bool:
-	return data is Dictionary and data.get("kind") in ["item","seal","fragments","catalysts"] and data.get("cell") != cell and cell >= 0 and cell < game.capacity()
+	return data is Dictionary and data.get("kind") in ["item","seal","fragments","catalysts","rune"] and data.get("cell") != cell and cell >= 0 and cell < game.capacity()
 
 func drop_bag_item(data: Variant, cell: int) -> void:
 	if not can_drop_bag_item(data,cell):
@@ -2110,7 +2163,7 @@ func confirm_legacy(key: String, tier: int, segment := 0) -> void:
 	elif price >= 0 and game.s.gold < price:
 		note = "Не хватает %s золота." % app.grouped_gold(price-game.s.gold)
 	UI.label(frame,note,Rect2(20,247,454,28),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER).name = "LegacyPriceNote"
-	var cancel := UI.button(frame,"Назад",Rect2(17,277,224,40),close_legacy_popup,17)
+	var cancel := UI.button(frame,"‹ Назад",Rect2(17,277,224,40),close_legacy_popup,17)
 	cancel.name = "LegacyCancel"
 	var buy := UI.button(frame,"Улучшить",Rect2(253,277,224,40),func(): buy_legacy(key,tier),17,app.icon("legacy_gold"))
 	buy.name = "LegacyConfirm"
@@ -2207,75 +2260,107 @@ func draw_debug() -> void:
 	lower.disabled = level == 1
 	UI.button(profile,"+1",Rect2(541,3,51,29),func(): debug_profile_level(1),17).name = "DebugProfileUp"
 
+var effects_page := false
+
+func monitor_caption(index: int) -> String:
+	var dims := DisplayServer.screen_get_size(index)
+	return "Экран %d   ·   %d × %d" % [index+1,dims.x,dims.y]
+
+func monitor_options() -> void:
+	var count := DisplayServer.get_screen_count()
+	var height := mini(258,20+count*44)
+	var frame := bag_menu_frame(Vector2(268,159),height)
+	frame.name = "MonitorOptions"
+	var list := popup_list(frame,10,height-20)
+	for i in count:
+		var check := CheckBox.new()
+		check.name = "Screen%d" % i
+		check.text = monitor_caption(i)
+		style_setting_check(check)
+		check.custom_minimum_size.y = 40
+		check.button_pressed = i == get_window().current_screen
+		check.pressed.connect(func():
+			close_detail_popup()
+			app.choose_monitor(i)
+			refresh(true))
+		list.add_child(check)
+
+func settings_slider(title: String, id: String, y: int, low: int, high: int, value: int, action: Callable) -> void:
+	UI.label(content,title,Rect2(32,y,194,36),16,UI.TEXT)
+	var percent := UI.strong(UI.label(content,"%d%%" % value,Rect2(523,y,63,36),17,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
+	var slider := HSlider.new()
+	slider.name = id
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = 5 if id == "DialogueScaleSlider" else 1
+	slider.value = value
+	style_settings_slider(slider)
+	UI.put(content,slider,Rect2(230,y+4,286,28))
+	slider.value_changed.connect(func(v: float):
+		percent.text = "%d%%" % roundi(v)
+		if id != "ZoomSlider" or (not slider.has_meta("drag_zoom") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+			action.call(roundi(v)))
+	slider.drag_started.connect(func(): slider.set_meta("drag_zoom",true))
+	slider.drag_ended.connect(func(_changed):
+		slider.remove_meta("drag_zoom")
+		if id == "ZoomSlider":
+			action.call(roundi(slider.value))
+		app.save_window_preferences())
+
 func draw_settings() -> void:
 	head("НАСТРОЙКИ")
-	UI.plate(content,Rect2(10,48,600,149),UI.INK)
-	UI.heading(content,"Масштаб над панелью задач" if app.taskbar_mode else "Масштаб игры",Rect2(24,60,350,34),21,HORIZONTAL_ALIGNMENT_LEFT)
-	var percent := UI.label(content,"%d%%" % app.current_zoom(),Rect2(475,60,114,34),23,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
-	var slider := HSlider.new()
-	slider.name = "ZoomSlider"
-	slider.min_value = app.MIN_ZOOM
-	slider.max_value = app.MAX_ZOOM
-	slider.step = 1
-	slider.value = app.current_zoom()
-	style_settings_slider(slider)
-	UI.put(content,slider,Rect2(26,104,558,27))
-	slider.value_changed.connect(func(value: float):
-		percent.text = "%d%%" % roundi(value)
-		if not slider.has_meta("drag_zoom") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			app.set_zoom(roundi(value)))
-	slider.drag_started.connect(func(): slider.set_meta("drag_zoom",true))
-	slider.drag_ended.connect(func(_changed: bool):
-		slider.remove_meta("drag_zoom")
-		if roundi(slider.value) != app.current_zoom():
-			app.set_zoom(roundi(slider.value)))
-	var dock := setting_check("Над панелью задач","TaskbarMode",143,app.taskbar_mode,app.set_taskbar_mode,364)
-	app.hover_hint.bind_text(dock,"Тяните поле боя вдоль панели задач. У каждого режима свой масштаб.")
-	var reset_zoom := UI.button(content,"По умолчанию",Rect2(421,143,164,34),func(): slider.value = app.DEFAULT_ZOOM,15)
-	reset_zoom.name = "ZoomReset"
-	UI.plate(content,Rect2(10,209,600,136),UI.INK)
-	UI.heading(content,"Окно",Rect2(24,216,570,31),19,HORIZONTAL_ALIGNMENT_LEFT)
-	setting_check("Поверх других окон","SettingPinned",253,app.pinned,func(_enabled): app.toggle_pin())
-	var startup := setting_check("Запускать вместе с Windows","WindowsAutostart",294,app.autostart,func(_enabled): pass)
-	startup.disabled = not app.supports_autostart()
-	startup.tooltip_text = "Нужна готовая Windows-сборка в папке «Сборка»." if startup.disabled else "Открывать игру при входе в Windows."
-	startup.toggled.connect(func(enabled: bool):
-		if not app.set_autostart(enabled):
-			startup.set_pressed_no_signal(app.autostart)
-			startup.tooltip_text = "Windows не приняла изменение автозапуска. Проверьте доступ к папке «Автозагрузка»."
-			game.log_entry("Не удалось изменить автозапуск Windows")
+	for i in 2:
+		var tab := UI.button(content,["Окно и экран","Эффекты и уведомления"][i],Rect2(10+i*304,44,296,39),func():
+			effects_page = i == 1
+			refresh(true),17)
+		tab.name = ["WindowSettings","EffectsSettings"][i]
+		tab.toggle_mode = true
+		tab.set_pressed_no_signal(effects_page == (i == 1))
+	UI.plate(content,Rect2(10,92,600,183),UI.INK)
+	UI.plate(content,Rect2(10,284,600,181),UI.INK)
+	if effects_page:
+		UI.heading(content,"Эффекты боя",Rect2(28,101,555,32),19,HORIZONTAL_ALIGNMENT_LEFT)
+		setting_check("Вспышки умений и магические ауры","CombatFX",142,app.combat_fx,func(on):
+			app.combat_fx = on
+			app.battle.combat_fx = on
+			app.save_window_preferences())
+		setting_check("Свечение синергии отряда","SynergyFX",182,app.synergy_fx,func(on):
+			app.synergy_fx = on
+			app.battle.synergy_fx = on
+			app.save_window_preferences())
+		setting_check("Реплики героев","SettingHeroDialogue",222,app.show_dialogue,app.set_hero_dialogue)
+		UI.heading(content,"Уведомления",Rect2(28,294,555,32),19,HORIZONTAL_ALIGNMENT_LEFT)
+		setting_check("На поле боя","SettingBattleNotices",334,app.show_notices,func(on):
+			app.show_notices = on
+			app.save_window_preferences()
 			app.paint())
-	var notifications := UI.plate(content,Rect2(10,357,600,109),UI.INK)
-	notifications.name = "NotificationSettings"
-	UI.heading(content,"Уведомления",Rect2(24,362,570,28),19,HORIZONTAL_ALIGNMENT_LEFT)
-	setting_check("На поле боя","SettingBattleNotices",392,app.show_notices,func(enabled):
-		app.show_notices = enabled
-		app.save_window_preferences()
-		app.paint(),260)
-	setting_check("На вкладках","SettingTabAlerts",423,app.show_tab_alerts,func(enabled):
-		app.show_tab_alerts = enabled
-		app.save_window_preferences()
-		app.paint(),260)
-	var dialogue := setting_check("Реплики героев","SettingHeroDialogue",392,app.show_dialogue,app.set_hero_dialogue,260)
-	dialogue.position.x = 309
-	UI.label(content,"Размер",Rect2(309,423,70,35),15,UI.TEXT)
-	var bubble_percent := UI.strong(UI.label(content,"%d%%" % app.dialogue_scale,Rect2(535,423,49,35),15,UI.GOLD,HORIZONTAL_ALIGNMENT_RIGHT))
-	var bubbles := HSlider.new()
-	bubbles.name = "DialogueScaleSlider"
-	bubbles.tooltip_text = "Меняет размер облачков с репликами героев."
-	bubbles.min_value = app.DIALOGUE_SCALE_MIN
-	bubbles.max_value = app.DIALOGUE_SCALE_MAX
-	bubbles.step = 5
-	bubbles.value = app.dialogue_scale
-	style_settings_slider(bubbles)
-	UI.put(content,bubbles,Rect2(380,427,149,27))
-	bubbles.value_changed.connect(func(value: float):
-		app.set_dialogue_scale(roundi(value))
-		bubble_percent.text = "%d%%" % app.dialogue_scale)
-	UI.button(content,"Назад",Rect2(10,479,180,42),func(): app.switch_page(0),15)
-	UI.button(content,"Discord",Rect2(220,479,180,42),open_discord_settings,15).name = "DiscordSettings"
-	var debug_button := UI.button(content,"Дебаг",Rect2(430,479,180,42),func(): app.switch_page(6),15)
-	debug_button.name = "OpenDebug"
+		setting_check("Метки на вкладках","SettingTabAlerts",373,app.show_tab_alerts,func(on):
+			app.show_tab_alerts = on
+			app.save_window_preferences()
+			app.paint())
+		settings_slider("Размер реплик","DialogueScaleSlider",415,app.DIALOGUE_SCALE_MIN,app.DIALOGUE_SCALE_MAX,app.dialogue_scale,app.set_dialogue_scale)
+	else:
+		UI.heading(content,"Экран",Rect2(28,116,200,34),19,HORIZONTAL_ALIGNMENT_LEFT)
+		UI.button(content,monitor_caption(get_window().current_screen)+"   ▾",Rect2(272,116,318,40),monitor_options,16).name = "MonitorSelect"
+		settings_slider("Масштаб панели" if app.taskbar_mode else "Масштаб игры","ZoomSlider",174,app.MIN_ZOOM,app.MAX_ZOOM,app.current_zoom(),app.set_zoom)
+		settings_slider("Прозрачность","TransparencySlider",222,0,75,app.transparency,func(v):
+			app.set_transparency(v)
+			if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+				app.save_window_preferences())
+		UI.heading(content,"Поведение окна",Rect2(28,294,305,34),19,HORIZONTAL_ALIGNMENT_LEFT)
+		UI.button(content,"Сбросить масштаб",Rect2(387,296,203,34),func(): content.get_node("ZoomSlider").value = app.DEFAULT_ZOOM,15).name = "ZoomReset"
+		setting_check("Над панелью задач","TaskbarMode",337,app.taskbar_mode,app.set_taskbar_mode)
+		setting_check("Поверх других окон","SettingPinned",377,app.pinned,func(_enabled): app.toggle_pin())
+		var startup := setting_check("Запускать вместе с Windows","WindowsAutostart",417,app.autostart,func(_enabled): pass)
+		startup.disabled = not app.supports_autostart()
+		startup.toggled.connect(func(enabled: bool):
+			if not app.set_autostart(enabled):
+				startup.set_pressed_no_signal(app.autostart)
+				game.log_entry("Не удалось изменить автозапуск Windows")
+				app.paint())
+	UI.button(content,"‹ Назад",Rect2(10,479,194,42),func(): app.switch_page(0),16)
+	UI.button(content,"Discord",Rect2(213,479,194,42),open_discord_settings,16).name = "DiscordSettings"
+	UI.button(content,"Дебаг",Rect2(416,479,194,42),func(): app.switch_page(6),16).name = "OpenDebug"
 
 func style_settings_slider(slider: HSlider) -> void:
 	slider.add_theme_stylebox_override("slider",UI.stone_box(Color("#241521"),UI.BORDER,2))
@@ -2600,7 +2685,7 @@ func finish_inventory_trade(_ids: Array, effects: Array[Dictionary], salvage: bo
 	for i in range(effects.size()):
 		var cell: Variant = effects[i].get("cell")
 		if is_instance_valid(cell):
-			get_tree().create_timer(.11+i*.043).timeout.connect(func(): empty_trade_cell(cell))
+			get_tree().create_timer(.11+app.interface_fx.trade_delay(i,effects.size())).timeout.connect(func(): empty_trade_cell(cell))
 	var blocker := Control.new()
 	inventory_blocker = blocker
 	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2608,7 +2693,7 @@ func finish_inventory_trade(_ids: Array, effects: Array[Dictionary], salvage: bo
 	UI.put(self,blocker,Rect2(0,63,620,GEAR_HEIGHT-63))
 	app.interface_fx.trade(effects,null if salvage else app.icon("coin"),salvage)
 	app.commit()
-	var duration := .72+.043*maxi(0,effects.size()-1)
+	var duration: float = .72+app.interface_fx.trade_delay(maxi(0,effects.size()-1),effects.size())
 	await get_tree().create_timer(duration).timeout
 	if is_instance_valid(blocker):
 		blocker.queue_free()
@@ -2654,9 +2739,7 @@ func snapshot_trade_effects(items: Array, salvage: bool) -> Array[Dictionary]:
 			var effect := trade_effect_entry(item,cell.get_global_rect().get_center())
 			effect.cell = cell
 			entries.append(effect)
-			if entries.size() >= 24:
-				return entries
-	var extra := mini(items.size()-entries.size(),mini(5,24-entries.size()))
+	var extra := mini(items.size()-entries.size(),5)
 	var middle := get_global_rect().get_center()
 	var added := 0
 	for item: Dictionary in items:

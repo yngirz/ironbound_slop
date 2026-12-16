@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+<defs><radialGradient id="a"><stop stop-color="#36eaff"/><stop offset="1" stop-color="#103181"/></radialGradient></defs>
+<path d="M48 4L73 14 87 38 81 69 48 92 15 69 9 38 23 14Z" fill="#103181" stroke="#250f19" stroke-width="6"/>
+<path fill="#d3ffff" d="M48 4 L73,14 48 48Z" opacity="0.9"/>
+<path fill="#36eaff" d="M73 14 L87,38 48 48Z" opacity="0.75"/>
+<path fill="#103181" d="M87 38 L81,69 48 48Z" opacity="0.9"/>
+<path fill="#36eaff" d="M81 69 L48,92 48 48Z" opacity="0.42"/>
+<path fill="#103181" d="M48 92 L15,69 48 48Z" opacity="0.9"/>
+<path fill="#36eaff" d="M15 69 L9,38 48 48Z" opacity="0.5"/>
+<path fill="#d3ffff" d="M9 38 L23,14 48 48Z" opacity="0.5"/>
+<path fill="#36eaff" d="M23 14 L48,4 48 48Z" opacity="0.84"/>
+<path d="M48 12L68 21 78 40 72 63 48 82 24 63 18 40 28 21Z" fill="url(#a)" stroke="#d3ffff" stroke-width="1.5"/>
+<path d="M18 45Q38 27 60 32Q65 23 54 23Q68 11 73 25Q79 43 52 41ZM21 55Q71 36 78 53Q79 64 66 66Q72 56 60 55ZM27 62Q60 52 59 67Q57 81 39 72Q55 72 48 65Z" fill="#d3ffff" fill-rule="evenodd" stroke="#103181" stroke-width="2" stroke-linejoin="round"/>
+<path d="M9 38L23 14 48 4 73 14M15 69L48 92 81 69" fill="none" stroke="#36eaff" stroke-width="2"/>
+<path fill="#fffddd" d="M24 7L27 17 37 19 27 21 24 31 22 21 12 19 22 17ZM74 52L76 59 83 61 76 63 74 70 72 63 65 61 72 59Z"/>
+</svg>
