@@ -1387,7 +1387,7 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 		target.bleed_stacks = mini(target.bleed_stacks+1,5+talents[7])
 		target.bleed_time = 5.0
 		target.bleed_power = stats(C.SAMURAI).damage*.07*(1+.10*talents[6])
-	if not offline and amount > 0 and target.has("ordinal"):
+	if not offline and amount > 0 and target.has("ordinal") and not (source == N.SERAPH and seraph.skill == 2 and seraph.landed):
 		present({"kind":"enemy_hit","enemy":target,"from":source,"health":health,
 			"damage":amount if training_targets else minf(health,amount),"fatal":target.hp <= 0,"magic":magic,"piercing":pierce,
 			"heavy":amount >= target.max*.15,"bleed":source == C.SAMURAI and not apply_bleed,"attack":knight_attack_kind if source == C.KNIGHT else s.gunnerKind})

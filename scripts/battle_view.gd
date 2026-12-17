@@ -187,6 +187,11 @@ const SeraphArt = preload("res://scripts/seraph_art.gd")
 func _process(delta: float) -> void:
 	if game != null and game.seraph.skill == 2:
 		var age: float = game.seraph.age
+		for ally in game.seraph.victims:
+			if game.active(ally):
+				down_age[ally] = maxf(0,age-game.seraph.arrivals.get(ally,0.0))
+				hero_health[ally] = 0.0
+				hero_health_trail[ally] = 0.0
 		self_modulate = Color.WHITE.lerp(Color(.78,.68,1.08),smoothstep(0,.35,age)*(1-smoothstep(4.5,5,age)))
 		queue_redraw()
 		return

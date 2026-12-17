@@ -72,7 +72,9 @@ func _process(delta: float):
 		clock = spell.age
 		last = active
 		scatter()
-	if not view.game.s.paused:
+	if active == 2:
+		clock = spell.age
+	elif not view.game.s.paused:
 		clock = clampf(clock+delta,spell.age,spell.age+.1)
 	var work := DisplayServer.screen_get_usable_rect(host.current_screen)
 	var rect := battle_rect()
@@ -141,10 +143,8 @@ func shock(origin: Vector2, age: float):
 	Art.stamp(ink,8,origin,unit*(94+122*rise),flare)
 	# A pair of travelling crests kick up individual feathers as they pass.
 	for side in [-1,1]:
-		var limit := origin.x-field.position.x if side < 0 else field.end.x-origin.x
-		# Give even the shorter crest time to rise when the impact is near an edge.
-		limit += minf(54*unit,(origin.x if side < 0 else bounds.size.x-origin.x)-limit)
-		var travel := .37+.39*limit/field.size.x
+		var limit: float = view.game.seraph.reach(side)*field.size.x/320.0
+		var travel: float = view.game.seraph.duration(side)
 		var speed := limit/travel
 		var distance := minf(limit,age*speed)
 		var strength := fade*(1-smoothstep(travel,travel+.22,age))
@@ -208,7 +208,7 @@ func render():
 		return
 	var alpha := smoothstep(0,.36,t)*(1-smoothstep(4.55,5,t))
 	var start := field.position+field.size*Vector2((view.hero_x(22)+view.hero_recoil(22))/320.0,69.0/120)
-	var end := Vector2(target(0).x,field.position.y+field.size.y*99.0/120)
+	var end := field.position+field.size*Vector2(view.game.seraph.target_x/320.0,99.0/120)
 	var facing := 1 if end.x >= field.get_center().x else -1
 	var flight := Vector2(clampf(start.x-facing*62*unit,97*unit,bounds.size.x-97*unit),maxf(106*unit,field.position.y-116*unit))
 	var push := clampf((t-.3)/.54,0,1)
@@ -245,4 +245,4 @@ func render():
 		var opacity := 1-smoothstep(3.84,4.22,t)
 		Art.stamp(ink,14,tip-dir*length*.47,length*.49,opacity,angle,2.04)
 		Art.stamp(ink,8,tip,unit*76,opacity,3*t)
-		shock(end,t-3.68)
+		shock(end,t-view.game.seraph.IMPACT)

@@ -1696,6 +1696,10 @@ func _process(delta: float) -> void:
 			save_now()
 		game.tick(Combat.STEP)
 		tick_time -= Combat.STEP
+	# During time stop only the spear advances. Resolve crossings on the rendered frame.
+	if game.seraph.skill == 2 and tick_time > 0.0:
+		game.tick(tick_time)
+		tick_time = 0.0
 	if draw_active:
 		battle.simulation_remainder = tick_time
 	if auto_progress.enabled and not pages.inventory_animation and social.trades.pending().is_empty() and auto_progress.tick(minf(delta,.25)):

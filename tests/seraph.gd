@@ -87,9 +87,27 @@ func run():
 	g.seraph.update(g,.01)
 	assert(g.living_party().size()==3)
 	boss.b = false
+	boss.x = 220.0
+	g.s.heroX[0] = 45.0
+	g.s.heroX[1] = 155.0
+	var right = boss.duplicate(true)
+	right.ordinal = 1
+	right.x = 270.0
+	g.s.enemies = [boss,right]
+	g.sync_enemies()
 	g.seraph.start(g,2,10.0)
-	g.seraph.update(g,5.1)
-	assert(boss.hp <= 0)
+	g.seraph.update(g,3.679)
+	assert(boss.hp > 0 and right.hp > 0 and g.living_party().size()==3)
+	g.seraph.update(g,.002)
+	assert(boss.hp <= 0 and right.hp > 0 and g.living_party().size()==3)
+	g.seraph.update(g,.18)
+	assert(g.s[g.hp_key(1)] == 0 and g.s[g.hp_key(0)] > 0)
+	g.seraph.update(g,.09)
+	assert(g.s.enemies.is_empty() and g.s[g.hp_key(0)] > 0)
+	g.seraph.update(g,.24)
+	assert(g.seraph.victims.size()==2 and g.seraph.skill==2)
+	g.seraph.update(g,.9)
+	assert(g.seraph.skill==-1)
 	app.toggle_compact()
 	await process_frame
 	app.show_offline_summary({"elapsed":7200.0,"covered":7200.0,"simulated":1800.0,"zone":3,"difficulty":"Обычная",

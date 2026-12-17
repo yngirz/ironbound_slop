@@ -65,6 +65,9 @@ func _process(delta: float) -> void:
 	while remainder >= Combat.STEP:
 		sim.tick(Combat.STEP)
 		remainder -= Combat.STEP
+	if sim.seraph.skill == 2 and remainder > 0.0:
+		sim.tick(remainder)
+		remainder = 0.0
 	field.simulation_remainder = remainder
 	clock.text = "%s   ·   %02d:%02d" % ["Босс" if sim.training_targets == 1 else "3 моба",int(sim.meter_time)/60,int(sim.meter_time)%60]
 	app.update_meter(sim)
