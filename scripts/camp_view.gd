@@ -195,6 +195,11 @@ func draw_camp() -> void:
 		art.draw_set_transform(Vector2(spots[slot],at.y),0.0,Vector2(-1.0 if mirror else 1.0,1.0))
 		var sheet: Texture2D = EXTRA_SPRITES if hero >= C.Expansion.FIRST else SPRITES
 		var row := hero-C.Expansion.FIRST if hero >= C.Expansion.FIRST else hero
+		if hero == 22:
+			var angel = preload("res://scripts/seraph_art.gd")
+			angel.pose(art,angel.ACTION,2+2*sin(clock*1.5),Vector2(0,59),118,Color.WHITE)
+			art.draw_set_transform(Vector2.ZERO)
+			continue
 		if hero>=19:
 			sheet=preload("res://assets/trio_camp.png")
 			row=hero-19

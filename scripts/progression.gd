@@ -21,12 +21,12 @@ const PROFILE_UNLOCKS := {
 }
 const TAB_UNLOCKS := {1:2,4:3,5:3,8:7,9:10}
 const LEGACY_GROUPS := ["","master","tier3","tier4","special","rush","storm"]
-const GEAR_KEYS := ["gear","priestGear","gunnerGear","assassinGear","succubusGear","runemageGear","linaGear","klinGear","archerGear","swordsmanGear","noonGear","samuraiGear","abysswitchGear", "soulguideGear", "archivistGear", "executionerGear", "harlequinGear", "bonequeenGear", "mothmotherGear","martyrGear","maidGear","aureliaGear"]
-const HP_KEYS := ["hp","priestHP","gunnerHP","assassinHP","succubusHP","runemageHP","linaHP","klinHP","archerHP","swordsmanHP","noonHP","samuraiHP","abysswitchHP", "soulguideHP", "archivistHP", "executionerHP", "harlequinHP", "bonequeenHP", "mothmotherHP","martyrHP","maidHP","aureliaHP"]
-const LEVEL_KEYS := ["level","priestLevel","gunnerLevel","assassinLevel","succubusLevel","runemageLevel","linaLevel","klinLevel","archerLevel","swordsmanLevel","noonLevel","samuraiLevel","abysswitchLevel", "soulguideLevel", "archivistLevel", "executionerLevel", "harlequinLevel", "bonequeenLevel", "mothmotherLevel","martyrLevel","maidLevel","aureliaLevel"]
-const XP_KEYS := ["xp","priestXP","gunnerXP","assassinXP","succubusXP","runemageXP","linaXP","klinXP","archerXP","swordsmanXP","noonXP","samuraiXP","abysswitchXP", "soulguideXP", "archivistXP", "executionerXP", "harlequinXP", "bonequeenXP", "mothmotherXP","martyrXP","maidXP","aureliaXP"]
-const POINT_KEYS := ["points","priestPoints","gunnerPoints","assassinPoints","succubusPoints","runemagePoints","linaPoints","klinPoints","archerPoints","swordsmanPoints","noonPoints","samuraiPoints","abysswitchPoints", "soulguidePoints", "archivistPoints", "executionerPoints", "harlequinPoints", "bonequeenPoints", "mothmotherPoints","martyrPoints","maidPoints","aureliaPoints"]
-const TALENT_KEYS := ["skills","priestSkills","gunnerSkills","assassinSkills","succubusSkills","runemageSkills","linaSkills","klinSkills","archerSkills","swordsmanSkills","noonSkills","samuraiSkills","abysswitchSkills", "soulguideSkills", "archivistSkills", "executionerSkills", "harlequinSkills", "bonequeenSkills", "mothmotherSkills","martyrSkills","maidSkills","aureliaSkills"]
+const GEAR_KEYS := ["gear","priestGear","gunnerGear","assassinGear","succubusGear","runemageGear","linaGear","klinGear","archerGear","swordsmanGear","noonGear","samuraiGear","abysswitchGear", "soulguideGear", "archivistGear", "executionerGear", "harlequinGear", "bonequeenGear", "mothmotherGear","martyrGear","maidGear","aureliaGear","seraphGear"]
+const HP_KEYS := ["hp","priestHP","gunnerHP","assassinHP","succubusHP","runemageHP","linaHP","klinHP","archerHP","swordsmanHP","noonHP","samuraiHP","abysswitchHP", "soulguideHP", "archivistHP", "executionerHP", "harlequinHP", "bonequeenHP", "mothmotherHP","martyrHP","maidHP","aureliaHP","seraphHP"]
+const LEVEL_KEYS := ["level","priestLevel","gunnerLevel","assassinLevel","succubusLevel","runemageLevel","linaLevel","klinLevel","archerLevel","swordsmanLevel","noonLevel","samuraiLevel","abysswitchLevel", "soulguideLevel", "archivistLevel", "executionerLevel", "harlequinLevel", "bonequeenLevel", "mothmotherLevel","martyrLevel","maidLevel","aureliaLevel","seraphLevel"]
+const XP_KEYS := ["xp","priestXP","gunnerXP","assassinXP","succubusXP","runemageXP","linaXP","klinXP","archerXP","swordsmanXP","noonXP","samuraiXP","abysswitchXP", "soulguideXP", "archivistXP", "executionerXP", "harlequinXP", "bonequeenXP", "mothmotherXP","martyrXP","maidXP","aureliaXP","seraphXP"]
+const POINT_KEYS := ["points","priestPoints","gunnerPoints","assassinPoints","succubusPoints","runemagePoints","linaPoints","klinPoints","archerPoints","swordsmanPoints","noonPoints","samuraiPoints","abysswitchPoints", "soulguidePoints", "archivistPoints", "executionerPoints", "harlequinPoints", "bonequeenPoints", "mothmotherPoints","martyrPoints","maidPoints","aureliaPoints","seraphPoints"]
+const TALENT_KEYS := ["skills","priestSkills","gunnerSkills","assassinSkills","succubusSkills","runemageSkills","linaSkills","klinSkills","archerSkills","swordsmanSkills","noonSkills","samuraiSkills","abysswitchSkills", "soulguideSkills", "archivistSkills", "executionerSkills", "harlequinSkills", "bonequeenSkills", "mothmotherSkills","martyrSkills","maidSkills","aureliaSkills","seraphSkills"]
 const BASE_HEALTH := [600,420,480,450,650,445,425,570,415,505,420,475] + C.Expansion.HP
 const HEALTH_GAIN := [120,84,96,92,125,87,86,109,83,102,82,91] + C.Expansion.HP_GAIN
 const MOB_RARITY := [1.0,.38,.10,.012]
@@ -535,7 +535,10 @@ func available(hero: int) -> bool:
 	return hero >= 0 and hero < C.HERO_IDS.size() and s.heroUnlocked[hero]
 
 func hero_choices() -> int:
-	return maxi(0,s.meta.slots-s.heroUnlocked.count(true))
+	return maxi(0,s.meta.slots-s.heroUnlocked.count(true)-(2 if available(C.Expansion.SERAPH) else 0))
+
+func recruit_cost(hero: int) -> int:
+	return 3 if hero == C.Expansion.SERAPH else 1
 
 func prepare_starter_selection() -> void:
 	s.starterPending = true
@@ -544,7 +547,7 @@ func prepare_starter_selection() -> void:
 	changed()
 
 func recruit_hero(hero: int) -> bool:
-	if hero < 0 or hero >= C.HERO_IDS.size() or available(hero) or hero_choices() == 0:
+	if hero < 0 or hero >= C.HERO_IDS.size() or available(hero) or hero_choices() < recruit_cost(hero):
 		return false
 	var first: bool = s.starterPending
 	var previous := party_capacity()
@@ -747,10 +750,13 @@ func points(hero: int) -> int:
 func talent_point_cost(index: int) -> int:
 	return 1 if index < 8 else (2 if index < 11 else 3)
 
+func talent_tiers(hero: int) -> Array:
+	return [[0,1,2],[3,4,5],[6,7]] if hero == C.Expansion.SERAPH else C.TIERS
+
 func can_rank(hero: int, index: int) -> bool:
 	if not available(hero) or index < 0 or index >= C.TALENT_COUNT or points(hero) < talent_point_cost(index) or rank(hero,index) >= 5:
 		return false
-	for tier in C.TIERS:
+	for tier in talent_tiers(hero):
 		if index in tier:
 			return true
 		var spent := 0

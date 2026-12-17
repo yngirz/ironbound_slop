@@ -100,6 +100,7 @@ var flame_rect: ColorRect
 var flame_material: ShaderMaterial
 
 func _ready() -> void:
+	add_child(preload("res://scripts/seraph_show.gd").new())
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pet_sprite = Sprite2D.new()
 	pet_sprite.name = "PetVisual"
@@ -181,7 +182,15 @@ func texture(file: String) -> Texture2D:
 		textures[file] = load("res://assets/" + file + suffix)
 	return textures[file]
 
+const SeraphArt = preload("res://scripts/seraph_art.gd")
+
 func _process(delta: float) -> void:
+	if game != null and game.seraph.skill == 2:
+		var age: float = game.seraph.age
+		self_modulate = Color.WHITE.lerp(Color(.78,.68,1.08),smoothstep(0,.35,age)*(1-smoothstep(4.5,5,age)))
+		queue_redraw()
+		return
+	self_modulate = Color.WHITE
 	if game == null or get_window().mode == Window.MODE_MINIMIZED or not is_visible_in_tree():
 		return
 	sync_visual_encounter()
@@ -723,6 +732,9 @@ func chain_time() -> float:
 	return left if game.s.enemy!=null else minf(left,.34*trio_visibility)
 
 func kneel(hero:int,x:float,age:float,tint:Color) -> void:
+	if hero == 22:
+		SeraphArt.ground(self,x,false,true,tint)
+		return
 	var pose:=13 if age<.13 or age>Trio.CURSE_DURATION-.10 else 14
 	match hero:
 		C.KNIGHT:draw_knight_frame(pose,x,tint)
@@ -1012,6 +1024,9 @@ func update_duo_actions(delta: float) -> void:
 			duo_actions[hero].elapsed = minf(previous+delta,elapsed+game.STEP)
 
 func draw_expansion_hero(hero: int, x: float, walking: bool, down: bool, tint: Color) -> void:
+	if hero == 22:
+		SeraphArt.ground(self,x,walking,down,tint)
+		return
 	var action: Dictionary = game.new_action.get(hero,{})
 	var frame := ExpansionRig.IDLE
 	var next := ExpansionRig.IDLE

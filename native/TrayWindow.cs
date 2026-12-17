@@ -69,6 +69,39 @@ internal static class TrayWindow
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr window, uint key, byte opacity, uint flags);
+
+    // HTTRANSPARENT alone only routes clicks within one UI thread.
+    private static void PassClicks(IntPtr window, bool enabled)
+    {
+        const int flags = 0x80000 | 0x20;
+        int style = GetWindowLong(window, ExtendedStyle);
+        SetWindowLong(window, ExtendedStyle, enabled ? style | flags : style & ~flags);
+        if (enabled) SetLayeredWindowAttributes(window, 0, 255, 2);
+    }
+
+    private static int InputLoop(IntPtr window, uint process)
+    {
+        string line;
+        uint owner;
+        while ((line = Console.ReadLine()) != null && GetWindowThreadProcessId(window, out owner) != 0 && owner == process)
+        {
+            if (line == "pass" || line == "block")
+                PassClicks(window, line == "pass");
+            else
+            {
+                long handle;
+                if (!long.TryParse(line, out handle)) continue;
+                var fx = new IntPtr(handle);
+                if (fx != window && GetWindowThreadProcessId(fx, out owner) != 0 && owner == process)
+                    PassClicks(fx, true);
+            }
+        }
+        if (GetWindowThreadProcessId(window, out owner) != 0 && owner == process) PassClicks(window, false);
+        return 0;
+    }
+
     public static int Main(string[] args)
     {
         long handle;
@@ -84,6 +117,7 @@ internal static class TrayWindow
             owner != expectedProcess || GetAncestor(window, 2) != window)
             return 3;
 
+        if (args[0] == "input") return InputLoop(window, expectedProcess);
         if (args[0] == "observe" && args.Length == 4)
             return Observe(window, expectedProcess, args[3]);
 

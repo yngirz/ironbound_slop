@@ -144,6 +144,7 @@ var tray: Node
 var discord_presence := DiscordPresence.new()
 var pinned := false
 var transparency := 0
+var battle_passthrough := false
 var opacity_pass := ColorRect.new()
 var combat_fx := true
 var synergy_fx := true
@@ -204,6 +205,7 @@ func _ready() -> void:
 			var monitor := int(config.get_value("window","monitor",-1))
 			if monitor >= 0 and monitor < DisplayServer.get_screen_count():
 				get_window().current_screen = monitor
+			battle_passthrough = config.get_value("window","battle_passthrough",false) == true
 			set_transparency(int(config.get_value("window","transparency",0)))
 			combat_fx = config.get_value("window","combat_fx",true) == true
 			synergy_fx = config.get_value("window","synergy_fx",true) == true
@@ -1255,6 +1257,7 @@ func save_window_preferences() -> void:
 		var config := ConfigFile.new()
 		config.set_value("window","monitor",get_window().current_screen)
 		config.set_value("window","transparency",transparency)
+		config.set_value("window","battle_passthrough",battle_passthrough)
 		config.set_value("window","combat_fx",combat_fx)
 		config.set_value("window","synergy_fx",synergy_fx)
 		config.set_value("window","scale",zoom)
@@ -1621,7 +1624,33 @@ func update_bot_hint() -> void:
 	bot_hint.position=Vector2(clampf(pos.x,6,auto_popup.size.x-360),clampf(y,6,auto_popup.size.y-bot_hint.size.y-6))
 	bot_hint.show()
 
+func pass_battle_at(point: Vector2) -> bool:
+	if not battle_passthrough or training != null or not battle.is_visible_in_tree() or camp_view.visible:
+		return false
+	if is_instance_valid(profile_popup) or is_instance_valid(auto_popup) or is_instance_valid(pages.detail_popup) or has_node("OfflineSummary"):
+		return false
+	if is_instance_valid(meter_panel) and meter_panel.is_visible_in_tree() and meter_panel.get_global_rect().has_point(point):
+		return false
+	var controls: Control = strip if strip.visible else arena
+	var area := Rect2(strip.global_position+Vector2(0,42),strip.size-Vector2(0,42)) if strip.visible else battle.get_global_rect()
+	if not area.has_point(point): return false
+	for child in controls.get_children():
+		if child is BaseButton and child.is_visible_in_tree() and child.get_global_rect().grow(3).has_point(point):
+			return false
+	return true
+
+func update_click_through():
+	var host := get_window()
+	if not battle_passthrough and not host.mouse_passthrough: return
+	var pixel := DisplayServer.mouse_get_position()-host.position
+	var point := host.get_final_transform().affine_inverse()*Vector2(pixel)
+	var pass_click := pass_battle_at(point) and not strip.dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if host.mouse_passthrough != pass_click:
+		host.mouse_passthrough = pass_click
+		tray.send_input_mode("pass" if pass_click else "block")
+
 func _process(delta: float) -> void:
+	update_click_through()
 	if training != null:
 		return
 	update_bot_hint()

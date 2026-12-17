@@ -339,7 +339,7 @@ func install(game, raw: Dictionary) -> bool:
 		data.heroUnlocked.fill(false)
 	elif data.heroUnlocked.count(true) == 0:
 		data.heroUnlocked[0] = true
-	data.meta.slots = maxi(data.meta.slots,data.heroUnlocked.count(true))
+	data.meta.slots = maxi(data.meta.slots,data.heroUnlocked.count(true)+(2 if data.heroUnlocked[Progress.C.Expansion.SERAPH] else 0))
 	data.partySlots = clean_party(raw,data.heroUnlocked)
 	data.debugModifiers = clean_array(raw.get("debugModifiers"),data.debugModifiers)
 	if safe_number(raw.get("damageRules"),0) < 2:

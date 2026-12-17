@@ -5,7 +5,7 @@ const UI = preload("res://scripts/ui_style.gd")
 const HERO_GROUPS := [
 	["ТАНКИ",[C.KNIGHT,C.SUCCUBUS,C.KLIN,C.Expansion.EXECUTIONER,C.Expansion.QUEEN,C.Expansion.MARTYR]],
 	["ПОДДЕРЖКА",[C.PRIEST,C.RUNEMAGE,C.LINA,C.Expansion.GUIDE,C.Expansion.MOTH,C.Expansion.MAID]],
-	["ДАЛЬНИЙ БОЙ",[C.GUNNER,C.ARCHER,C.NOON,C.Expansion.WITCH,C.Expansion.ARCHIVIST,C.Expansion.GOLD]],
+	["ДАЛЬНИЙ БОЙ",[C.GUNNER,C.ARCHER,C.NOON,C.Expansion.WITCH,C.Expansion.ARCHIVIST,C.Expansion.GOLD,C.Expansion.SERAPH]],
 	["БЛИЖНИЙ БОЙ",[C.ASSASSIN,C.SWORDSMAN,C.SAMURAI,C.Expansion.HARLEQUIN]],
 ]
 const TalentButton = preload("res://scripts/talent_button.gd")
@@ -544,6 +544,7 @@ func draw_gear() -> void:
 	UI.trim(portrait_trim,Rect2(Vector2.ZERO,portrait_area.size),39)
 	var costume := UI.button(content,"",Rect2(448,410 if hero == C.GUNNER else 432,43,43),func(): open_wardrobe(hero))
 	costume.name = "HeroCostume"
+	costume.visible = Wardrobe.supports(hero)
 	costume.z_index = 5
 	costume.tooltip_text = "Костюмы · гардероб"
 	costume.modulate.a = .66
@@ -569,7 +570,7 @@ func draw_gear() -> void:
 		if item != null:
 			var color: Color = C.RARITY_COLORS[item.q]
 			UI.gear_rarity_glow(button,Vector2(96,88),item.q)
-			draw_sockets(button,item,Vector2(5,12),16,true)
+			draw_sockets(button,item,Vector2(5,23),16,true)
 			UI.strong(UI.label(button,"+%d" % item.power,Rect2(34,3,55,17),12,color,HORIZONTAL_ALIGNMENT_RIGHT))
 
 func more_stats(show_more: bool) -> void:
@@ -736,7 +737,7 @@ func draw_slot() -> void:
 		UI.gear_button(button,C.RARITY_COLORS[item.q],true)
 		UI.gear_art(button,app.gear_icon(hero,slot,item),Rect2(16,6,56,52),true)
 		UI.strong(UI.label(button,"+%d" % item.power,Rect2(2,58,84,24),17,C.RARITY_COLORS[item.q],HORIZONTAL_ALIGNMENT_CENTER))
-		draw_sockets(button,item,Vector2(5,8),14,true)
+		draw_sockets(button,item,Vector2(5,23),14,true)
 		if chosen == item:
 			button.add_theme_stylebox_override("normal",UI.stone_box(UI.WINE,UI.GOLD,2))
 	if maximum_page > 0:
@@ -801,22 +802,23 @@ func draw_talents() -> void:
 	talent_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	UI.put(content,talent_scroll,Rect2(13,94,594,358))
 	var tree := Control.new()
-	tree.custom_minimum_size = Vector2(576,ROW_STEP*C.TIERS.size()-6)
+	var tiers: Array = game.talent_tiers(hero)
+	tree.custom_minimum_size = Vector2(576,ROW_STEP*tiers.size()-6)
 	talent_scroll.add_child(tree)
-	var initial_offset := ROW_STEP*C.TIERS.size() if talent_offset < 0 else talent_offset
+	var initial_offset := ROW_STEP*tiers.size() if talent_offset < 0 else talent_offset
 	var current_scroll := talent_scroll
 	current_scroll.set_deferred("scroll_vertical",initial_offset)
 	current_scroll.get_v_scroll_bar().changed.connect(func():
 		if is_instance_valid(current_scroll):
 			current_scroll.scroll_vertical = initial_offset, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
-	for visual_row in range(C.TIERS.size()):
-		var level := C.TIERS.size()-1-visual_row
+	for visual_row in range(tiers.size()):
+		var level := tiers.size()-1-visual_row
 		var y := visual_row*ROW_STEP
-		var row: Array = C.TIERS[level]
+		var row: Array = tiers[level]
 		var unlocked := true
 		for past in range(level):
 			var total := 0
-			for index in C.TIERS[past]:
+			for index in tiers[past]:
 				total += game.rank(hero,index)
 			unlocked = unlocked and total >= 5
 		var panel := UI.plate(tree,Rect2(0,y,576,114),UI.SOFT_INK)
@@ -1065,12 +1067,12 @@ func draw_bag_item(item: Dictionary, area: Rect2, index: int) -> void:
 	if pinned:
 		var outline := UI.plate(cell,Rect2(Vector2.ZERO,area.size),Color.TRANSPARENT,UI.GOLD,3)
 		outline.name = "PinnedOutline"
-		UI.plate(cell,Rect2(3,3,18,18),UI.INK,UI.GOLD,1)
-		UI.label(cell,"★",Rect2(3,3,18,18),14,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)
+		UI.plate(cell,Rect2(3,3,14,13),UI.INK,UI.GOLD,1)
+		UI.label(cell,"★",Rect2(3,2,14,14),11,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER)
 	if item.get("new",false):
 		UI.new_item_badge(cell,Rect2(area.size.x-18,2,16,15))
 		cell.mouse_entered.connect(func(): acknowledge_bag_item(item,cell),CONNECT_ONE_SHOT)
-	draw_sockets(cell,item,Vector2(5,25),14)
+	draw_sockets(cell,item,Vector2(5,17),11)
 	add_bag_drag(cell,index,"item",item.id,art)
 
 func acknowledge_bag_item(item: Dictionary, cell: Control) -> void:
@@ -1152,18 +1154,15 @@ func select_rune_target(code: int) -> void:
 	if list.get_child_count() == 0:
 		UI.label(list,"Нет подходящих свободных гнёзд",Rect2(0,0,270,40),14,UI.DIM,HORIZONTAL_ALIGNMENT_CENTER)
 
-func draw_sockets(parent: Control, item: Dictionary, start: Vector2, side: int, vertical := false) -> void:
-	if vertical and Progression.sockets(item) > 0:
+func draw_sockets(parent: Control, item: Dictionary, start: Vector2, side: int, bind_menu := false) -> void:
+	if bind_menu and Progression.sockets(item) > 0:
 		parent.gui_input.connect(func(event: InputEvent):
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 				parent.accept_event()
 				open_runes(item.id))
 	var stones: Array = item.get("runes",[])
-	if Progression.sockets(item) == 4:
-		side = 12
-		start = Vector2(5,5) if vertical else Vector2(3,26)
 	for i in Progression.sockets(item):
-		var pos := start + (Vector2.DOWN if vertical else Vector2.RIGHT)*i*(side+2)
+		var pos := start + Vector2(i%2, floori(i/2.0))*(side+2)
 		var k := int(stones[i]) if i < stones.size() else -1
 		var tint: Color = Progression.RUNE_COLORS[k%4] if k >= 0 else Color("#bc9a67")
 		var hole := UI.plate(parent,Rect2(pos,Vector2.ONE*side),Color("#110b14"),tint,2)
@@ -1855,7 +1854,7 @@ func draw_party() -> void:
 		identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		identity.tooltip_text = C.HEROES[hero]
 		UI.label(card,C.HERO_CLASSES[hero],Rect2(96,50,187,21),13,color)
-		var status: String = "Доступен для старта" if starter else "Открытие · 1 очко"
+		var status: String = "Открытие · 3 очка" if hero == C.Expansion.SERAPH else ("Доступен для старта" if starter else "Открытие · 1 очко")
 		if recruited:
 			status = "Ур. %d · %s" % [game.hero_level(hero),"место %d" % (position+1) if position >= 0 else "в резерве"]
 		UI.label(card,status,Rect2(96,74,187,22),15,UI.DIM)
@@ -1865,7 +1864,7 @@ func draw_party() -> void:
 			else:
 				choose_slot_for_hero(hero),14)
 		select.name = ("PlaceHero%d" if recruited and not starter else "RecruitHero%d") % hero
-		select.disabled = not starter and not recruited and game.hero_choices() == 0
+		select.disabled = not recruited and game.hero_choices() < game.recruit_cost(hero)
 		var inspect := UI.button(card,"Инфо",Rect2(207,111,75,35),func(): open_hero_info(hero),14)
 		inspect.name = "InfoHero%d" % hero
 
@@ -2019,7 +2018,7 @@ func confirm_recruit(hero: int) -> void:
 	var starter: bool = game.s.starterPending
 	var frame := detail_frame("НАЧАТЬ ПОХОД" if starter else "ОТКРЫТЬ ГЕРОЯ",237,true)
 	UI.heading(frame,C.HEROES[hero],Rect2(20,66,490,40),22)
-	UI.label(frame,"Этот герой возглавит первый отряд." if starter else "Стоимость · 1 очко выбора",Rect2(28,114,474,36),17,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(frame,"Этот герой возглавит первый отряд." if starter else ("Стоимость · 3 очка выбора" if hero == C.Expansion.SERAPH else "Стоимость · 1 очко выбора"),Rect2(28,114,474,36),17,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER)
 	UI.button(frame,"Отмена",Rect2(50,175,205,40),close_detail_popup,17).grab_focus()
 	UI.button(frame,"Начать поход" if starter else "Открыть",Rect2(275,175,205,40),func():
 		if game.recruit_hero(hero):
@@ -2408,11 +2407,14 @@ func draw_settings() -> void:
 			app.set_transparency(v)
 			if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 				app.save_window_preferences())
-		UI.heading(content,"Поведение окна",Rect2(28,294,305,34),19,HORIZONTAL_ALIGNMENT_LEFT)
-		UI.button(content,"Сбросить масштаб",Rect2(387,296,203,34),func(): content.get_node("ZoomSlider").value = app.DEFAULT_ZOOM,15).name = "ZoomReset"
-		setting_check("Над панелью задач","TaskbarMode",337,app.taskbar_mode,app.set_taskbar_mode)
-		setting_check("Поверх других окон","SettingPinned",377,app.pinned,func(_enabled): app.toggle_pin())
-		var startup := setting_check("Запускать вместе с Windows","WindowsAutostart",417,app.autostart,func(_enabled): pass)
+		UI.heading(content,"Поведение окна",Rect2(28,269,305,34),19,HORIZONTAL_ALIGNMENT_LEFT)
+		UI.button(content,"Сбросить масштаб",Rect2(387,271,203,34),func(): content.get_node("ZoomSlider").value = app.DEFAULT_ZOOM,15).name = "ZoomReset"
+		setting_check("Над панелью задач","TaskbarMode",306,app.taskbar_mode,app.set_taskbar_mode)
+		setting_check("Поверх других окон","SettingPinned",346,app.pinned,func(_enabled): app.toggle_pin())
+		var startup := setting_check("Запускать вместе с Windows","WindowsAutostart",386,app.autostart,func(_enabled): pass)
+		setting_check("Пропускать клики мыши сквозь поле боя","BattlePassthrough",426,app.battle_passthrough,func(on):
+			app.battle_passthrough = on
+			app.save_window_preferences())
 		startup.disabled = not app.supports_autostart()
 		startup.toggled.connect(func(enabled: bool):
 			if not app.set_autostart(enabled):

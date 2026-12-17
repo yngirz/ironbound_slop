@@ -129,12 +129,12 @@ func draw_selection_item(item: Dictionary, area: Rect2, sale: bool, selected: Di
 	UI.bag_hover(cell)
 	cell.add_theme_stylebox_override("hover",UI.stone_box(UI.WINE,color,2))
 	UI.gear_art(cell,app.gear_icon(hero,item.slot,item),Rect2(2,2,56,46),true)
-	pages.draw_sockets(cell,item,Vector2(5,25),14)
+	pages.draw_sockets(cell,item,Vector2(5,17),11)
 	if selected.has(item.id):
 		var overlay := UI.plate(cell,Rect2(0,0,60,60),Color("#8d291f9e") if sale else Color("#8d411e9e"),UI.GOLD,3)
 		overlay.name = "SaleOverlay" if sale else "SalvageMarked"
 	if locked:
-		UI.strong(UI.label(cell,"★",Rect2(3,2,19,18),15,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
+		UI.strong(UI.label(cell,"★",Rect2(3,2,14,14),11,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	UI.strong(UI.label(cell,"+%d" % item.power,Rect2(3,42,54,15),12,color,HORIZONTAL_ALIGNMENT_RIGHT))
 
 func draw_market() -> void:

@@ -57,7 +57,7 @@ const HARD_CLEAR_XP := [500,675,900,1175,1520,1860,2300,2900,3700,5100]
 const NORMAL_CLEAR_GOLD := [0,25,45,75,120,190,290,420,600,900]
 const HARD_CLEAR_GOLD := [145,180,240,320,430,560,720,910,1150,1500]
 const SUPPORT_SKILLS := [2,3,4,9,12,13,16,18,19,21,23,29,30,32,33,34]
-const AUTO_ORDER := [32,2,3,4,9,12,13,16,18,19,21,23,15,17,14,0,1,5,6,7,8,10,11,20,22,29,24,25,26,27,28,30,31,33,34,41,40,39,45,51,53,55,56,36,37,38,42,43,44,46,47,48,49,50,52,54, 59, 57, 58, 62, 60, 61, 63, 64, 65]
+const AUTO_ORDER := [32,2,3,4,9,12,13,16,18,19,21,23,15,17,14,0,1,5,6,7,8,10,11,20,22,29,24,25,26,27,28,30,31,33,34,41,40,39,45,51,53,55,56,36,37,38,42,43,44,46,47,48,49,50,52,54, 59, 57, 58, 62, 60, 61, 63, 64, 65, 68, 66, 67]
 const EMPTY_EFFECTS := {"swing":0.0,"hurt":0.0,"enemy_hurt":0.0,"enemy_swing":0.0,"death":0.0,"heal":0.0,"blessing":0.0,
 	"assassin_strike":0.0,"assassin_dodge":0.0,"assassin_evade":0.0,"assassin_shadow":0.0,
 	"priest_hurt":0.0,"gunner_hurt":0.0,"assassin_hurt":0.0}
@@ -91,6 +91,7 @@ var skill_cast_counts := filled(C.ACTIVE.size(),0)
 var earned_combat_gold := 0
 var dialogue := BattleDialogue.new()
 var expansion := ExpansionCombat.new()
+var seraph := preload("res://scripts/seraph.gd").new()
 var presentation_events: Array[Dictionary] = []
 
 func present(event: Dictionary) -> void:
@@ -157,6 +158,7 @@ func tick(delta: float) -> void:
 		return
 	if s.paused or (s.abyss and (not s.abyssActive or offline)) or (s.done and not s.abyss):
 		return
+	if seraph.update(self,delta): return
 	if not offline:
 		meter_time += delta
 	s.campBuff = maxf(0.0,s.campBuff-delta)
@@ -237,7 +239,7 @@ func tick(delta: float) -> void:
 		return
 	if tick_strike_sequences(delta) or tick_bleeds(delta) or tick_burns(delta):
 		return
-	if auto_actions():
+	if auto_actions() or seraph.skill == 2:
 		return
 	for hero in living:
 		if chained(hero):
@@ -517,6 +519,9 @@ func end_shadow() -> void:
 	fx("assassin_shadow",.42)
 
 func restore_party() -> void:
+	seraph.victims.clear()
+	seraph.skill = -1
+	seraph.fury = 0
 	expansion.trio.dismiss(self)
 	for hero in range(C.HERO_IDS.size()):
 		s[hp_key(hero)] = stats(hero).health
@@ -529,7 +534,7 @@ func recover_downed_allies() -> void:
 	if s.rest > 0 or s.abyss:
 		return
 	for hero: int in s.partySlots:
-		if available(hero) and s[hp_key(hero)] <= 0:
+		if available(hero) and s[hp_key(hero)] <= 0 and not seraph.victims.has(hero):
 			s[hp_key(hero)] = stats(hero).health
 
 func blessing(hero: int) -> float:
@@ -571,7 +576,7 @@ func update_cooldowns(delta: float) -> void:
 
 func auto_actions() -> bool:
 	for index in AUTO_ORDER:
-		if can_cast(index) and cast_skill(index):
+		if can_cast(index) and (cast_skill(index) or seraph.skill == 2):
 			return true
 	return false
 
@@ -1335,7 +1340,7 @@ func strike(damage: float, splash := 0.0, target_limit := 1, magic := false, pie
 			fallen.append(target)
 	return finish_hits(fallen)
 
-func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, source: int, leech: float, apply_bleed := true) -> bool:
+func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, source: int, leech: float, apply_bleed := true, nonlethal := false) -> bool:
 	var armor: float = 0.0 if magic or pierce else target.armor
 	var amount := power*(1-armor*expansion.armor_factor(target,s.time))*expansion.vulnerability(target,s.time)
 	if target.get("b",false) and relic_active(1):
@@ -1346,7 +1351,13 @@ func hit_target(target: Dictionary, power: float, magic: bool, pierce: bool, sou
 		if hunt_mark.get("target",-1) == target.ordinal and hunt_mark.wait <= 0:
 			hunt_mark.wait = .6
 			amount *= 1+hunt_mark.bonus
+		if source == N.SERAPH and seraph.fury_until > s.time and seraph.fury > 0:
+			amount *= 1.0+seraph.fury
+		if nonlethal and not training_targets:
+			amount = minf(amount,maxf(0,target.hp-1.0))
 		var effective := amount if training_targets else minf(target.hp,amount)
+		if seraph.skill == 1:
+			seraph.wounds[target.ordinal] = seraph.wounds.get(target.ordinal,0.0)+effective
 		expansion.trio.record(self,target,effective)
 		track_metric(Meter.DAMAGE,effective,source)
 		fight_reports.add(C.HERO_IDS[source],"damage_dealt",effective)

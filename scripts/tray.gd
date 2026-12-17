@@ -4,7 +4,7 @@ const OPEN := 1
 const PAUSE := 2
 const EXIT := 3
 const TASKBAR_RESOURCE := "res://native/tray_window.bin"
-const TASKBAR_CACHE := "user://tray_window_v3.exe"
+const TASKBAR_CACHE := "user://tray_window_v4.exe"
 var indicator: StatusIndicator
 var popup: PopupMenu
 var app
@@ -79,6 +79,16 @@ func taskbar_arguments(action: String) -> PackedStringArray:
 	var handle := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE,app.get_window().get_window_id())
 	return PackedStringArray([action,str(handle),str(OS.get_process_id())])
 
+var input_pipe := {}
+
+func send_input_mode(command: String):
+	if taskbar_helper.is_empty(): return
+	if input_pipe.is_empty() or not OS.is_process_running(input_pipe.pid):
+		input_pipe = OS.execute_with_pipe(taskbar_helper,taskbar_arguments("input"))
+	if not input_pipe.is_empty():
+		input_pipe.stdio.store_line(command)
+		input_pipe.stdio.flush()
+
 func hide_taskbar_button() -> void:
 	if not taskbar_helper.is_empty():
 		window_action = "apply"
@@ -113,6 +123,8 @@ func update_render_budget() -> void:
 		app.paint()
 
 func _exit_tree() -> void:
+	if not input_pipe.is_empty():
+		input_pipe.stdio.close()
 	if rendering_suspended:
 		RenderingServer.render_loop_enabled = true
 		Engine.max_fps = 0

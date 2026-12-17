@@ -13,10 +13,15 @@ func show_rewards(app, report: Dictionary) -> void:
 	var backdrop := ColorRect.new()
 	backdrop.color = Color("#0d0911d9")
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UI.put(self,backdrop,Rect2(Vector2.ZERO,size))
+	var area: Rect2 = app.game_frame.get_rect() if app.strip.visible else Rect2(Vector2.ZERO,size)
+	UI.put(self,backdrop,area)
 
 	var height: float = 436.0+report.heroes.size()*64.0
-	var card := UI.plate(self,Rect2((size.x-572)/2.0,(size.y-height)/2.0,572,height),UI.PANEL,UI.GOLD,3)
+	var fit := minf(1.0,(area.size.y-12)/height)
+	var holder := Control.new()
+	UI.put(self,holder,Rect2(area.get_center()-Vector2(572,height)*fit*.5,Vector2(572,height)))
+	holder.scale = Vector2.ONE*fit
+	var card := UI.plate(holder,Rect2(0,0,572,height),UI.PANEL,UI.GOLD,3)
 	UI.reveal(card)
 	card.add_theme_stylebox_override("panel",UI.ornate_box(UI.PANEL,UI.GOLD))
 	UI.trim(card,Rect2(0,0,572,height),38)

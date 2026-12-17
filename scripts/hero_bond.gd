@@ -272,7 +272,7 @@ static func clean_followups(route: int, value: int, legacy: bool) -> int:
 	return earlier | (clampi(value,0,(1 << (LEVELS.size()*2))-1) & last_mask)
 
 static func pending(game, hero: int) -> bool:
-	if not game.available(hero) or game.s.starterPending:
+	if hero == C.Expansion.SERAPH or not game.available(hero) or game.s.starterPending:
 		return false
 	var route: int = game.s.bondRoutes[hero]
 	var next := completed(route,game.s.bondFollowups[hero])

@@ -13,6 +13,12 @@ static func texture(key: String) -> AtlasTexture:
 	var pieces := key.trim_prefix("exp").split("_")
 	var out := AtlasTexture.new()
 	var index := int(pieces[1])
+	if pieces[0] == "22":
+		var art = preload("res://scripts/seraph_art.gd")
+		out.atlas = art.FX
+		out.region = art.region(art.FX,[1,5,14,4,0,7,12,2,3,15,6,13,10,0,0,0,0,0,0,13,12][index])
+		out.filter_clip = true
+		return out
 	var is_talent := index >= 5 and index <= 12
 	var column := index-5 if is_talent else (index-15 if index >= 19 else mini(index,3))
 	if int(pieces[0])>=19:

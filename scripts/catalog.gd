@@ -172,7 +172,7 @@ const UPPER_TALENTS = [
 	[["Тяжёлая сталь","damage",.046],["Старинная закалка","armor",.048],["Вторая жизнь","health",.047],["Решимость","res",.018],["Молниеносный хват","speed",.033],["Алый приговор","damage",.054]],
 	[["Живой уголь","damage",.042],["Вспышка","speed",.028],["Чуткие уши","dodge",.014],["Огнестойкость","res",.018],["Вулкан","damage",.055],["Яростное сердце","health",.055]],
 	[["Тихий шаг","dodge",.014],["Прямая кромка","damage",.041],["Ритм ножен","speed",.029],["Стальной дух","res",.019],["Синий серп","damage",.052],["Чёрный взгляд","crit",.021]]
-] + [Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER]
+] + [Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER,Expansion.UPPER]
 const UPPER_STAT_INFO = {
 	"armor":["к броне","item3"],"health":["к максимальному здоровью","newtalent8"],"damage":["к урону атаки","newtalent6"],
 	"res":["к сопротивлению магии","item7"],"crit":["к шансу критического удара","newtalent5"],
@@ -278,7 +278,7 @@ const LEGACY = {
 	"xp":["Мудрость","+12% опыта за ранг","+4% множителя опыта за ранг",5,5,[180,420,900,1800,3600],"legacy_xp","#639cd1"],
 	"luck":["Охотник за реликвиями","За каждый ранг прибавляет 0,67% к базовому шансу добычи. Например, 18% → 18,67%. Также повышает шанс получить более редкий предмет.","+4% множителя добычи и редкости за ранг",5,5,[220,500,1100,2200,4400],"legacy_loot","#a678d5"],
 	"bag":["Сумка","+5 ячеек за ранг","+5 ячеек за ранг",3,3,[120,300,700],2,"#76b68a"],
-	"slots":["Выбор героя","Каждый новый ранг даёт одно очко выбора. Потрать его во вкладке «Герои» на любого закрытого героя. В бою до трёх героев.","+2% максимального здоровья рыцаря и жрицы за ранг",12,5,[0,350,1200,3500,18000,26000,32000,40000,52000,68000,84000,104000],4,"#d76982"],
+	"slots":["Выбор героя","Каждый новый ранг даёт одно очко выбора. Потрать его во вкладке «Герои» на героя. Серафина стоит 3 очка. В бою до трёх героев.","+2% максимального здоровья рыцаря и жрицы за ранг",12,5,[0,350,1200,3500,18000,26000,32000,40000,52000,68000,84000,104000],4,"#d76982"],
 	"travel":["Скорость отряда","+4% к скорости движения за ранг. Действует на переходах и при сближении в бою.","+3% к скорости движения за ранг",5,5,[240,550,1200,2400,4800],"item5","#7fc6c9"]
 }
 const LEGACY_HIGH_EFFECTS = {
@@ -307,7 +307,7 @@ static func legacy_limit(key: String,tier: int) -> int:
 		return 10
 	if tier >= 4:
 		return 0 if tier > 4 and key != "travel" else 3
-	return HERO_IDS.size() if key == "slots" and tier == 0 else (int(LEGACY[key][3+tier]) if tier < 2 else 3)
+	return HERO_IDS.size()+2 if key == "slots" and tier == 0 else (int(LEGACY[key][3+tier]) if tier < 2 else 3)
 
 static func legacy_required(key: String,tier: int) -> int:
 	return 4 if key == "slots" and tier == 1 else legacy_limit(key,legacy_parent(tier))

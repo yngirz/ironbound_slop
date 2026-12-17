@@ -88,6 +88,7 @@ func refresh() -> void:
 	var members: Array[int] = []
 	var inbox: Array[bool] = []
 	for member in game.weapon_loot_party():
+		if member == 22: continue
 		members.append(member)
 		inbox.append(Bond.pending(game,member))
 	if members.is_empty():

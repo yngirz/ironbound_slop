@@ -105,6 +105,12 @@ func run() -> void:
 	var four := Game.new()
 	var ring: Dictionary = four.roll_equipment(0,6,6,8)
 	ring.fourSockets = true
+	var preview := Control.new()
+	app.pages.draw_sockets(preview,ring,Vector2(5,17),11)
+	for i in 4:
+		var hole = preview.get_node("Socket%d" % i)
+		check(hole.position == [Vector2(5,17),Vector2(18,17),Vector2(5,30),Vector2(18,30)][i] and hole.size == Vector2(11,11),"Socket grid and gap")
+	preview.free()
 	four.gear(0)[6] = ring
 	four.s.runeStock[2] = 5
 	var base_damage: float = four.stats(0).damage

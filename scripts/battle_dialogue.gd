@@ -80,7 +80,7 @@ func tick(delta: float, living: Array, on_road: bool) -> void:
 func react(event: String, living: Array, preferred := -1, chance := .30) -> void:
 	if living.size() < 2 or not ready() or rng.randf() > chance:
 		return
-	var candidates := living.filter(func(hero): return timer >= cooldowns[hero])
+	var candidates := living.filter(func(hero): return hero != C.Expansion.SERAPH and timer >= cooldowns[hero])
 	if candidates.is_empty():
 		return
 	var hero: int = preferred if preferred in candidates else candidates[rng.randi_range(0,candidates.size()-1)]

@@ -37,6 +37,7 @@ var throne_until := 0.0
 var pulse := 0.0
 
 func ready(g, hero: int, slot: int) -> bool:
+	if hero == N.SERAPH: return g.seraph.ready(g,slot)
 	if hero>=19:return trio.ready(g,hero,slot)
 	match hero:
 		N.WITCH:
@@ -87,6 +88,9 @@ func cast(g, hero: int, slot: int) -> bool:
 	var rank: int = g.rank(hero,[3,5,7][slot])
 	var power := base*(1.0+.12*rank)
 	var time: float = g.s.time
+	if hero == N.SERAPH:
+		g.seraph.start(g,slot,power if slot == 0 else base)
+		return false
 	g.new_action_fx(hero,hero*3+slot,g.enemy_x(target),.95)
 	if hero>=19:
 		queue(g,hero,slot,targets,Rig.CONTACT_TIMES[hero*3+slot-36],power)
@@ -238,8 +242,12 @@ func land_auto_attack(g, hero: int, target: Dictionary, power: float) -> bool:
 		var ally: int = g.lowest_living_hero()
 		if ally >= 0:
 			add_pollen(ally,1)
-	if hero>=19:power=trio.basic(g,hero,target,power)
-	effect(g,hero,-1,g.enemy_x(target),.40)
+	if hero == N.SERAPH:
+		g.seraph.eyes = mini(8,g.seraph.eyes+1)
+		power *= 1.0+.06*g.seraph.eyes
+	else:
+		if hero>=19:power=trio.basic(g,hero,target,power)
+		effect(g,hero,-1,g.enemy_x(target),.40)
 	var dead: bool = g.hit_target(target,power,"magic" in g.C.HERO_ROLE_TAGS[hero],false,hero,0.0)
 	if not dead and hero == N.WITCH:
 		dead = add_marks(g,target,1)
