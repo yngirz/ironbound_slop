@@ -1856,7 +1856,7 @@ func draw_party() -> void:
 		UI.label(card,C.HERO_CLASSES[hero],Rect2(96,50,187,21),13,color)
 		var status: String = "Открытие · 3 очка" if hero == C.Expansion.SERAPH else ("Доступен для старта" if starter else "Открытие · 1 очко")
 		if recruited:
-			status = "Ур. %d · %s" % [game.hero_level(hero),"место %d" % (position+1) if position >= 0 else "в резерве"]
+			status = "Ур. %d · %s" % [game.hero_level(hero),"место %d" % (position+1) if position >= 0 else "резерв · 40% XP"]
 		UI.label(card,status,Rect2(96,74,187,22),15,UI.DIM)
 		var select := UI.button(card,"Начать" if starter else ("В отряд" if recruited else "Открыть"),Rect2(96,111,105,35),func():
 			if starter or not recruited:
@@ -2073,7 +2073,7 @@ func select_party_slot(position: int) -> void:
 			var owned: bool = game.available(hero)
 			var status := "Закрыт"
 			if owned:
-				status = "Место %d" % (current+1) if current >= 0 else "В резерве"
+				status = "Место %d" % (current+1) if current >= 0 else "Резерв · 40% XP"
 			var area := Rect2(i%2*239,top+floori(i/2.0)*62,235,57)
 			var button := UI.button(list,"",area,assign_slot.bind(position,hero))
 			button.name = "AssignHero%d" % hero

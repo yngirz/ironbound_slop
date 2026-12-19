@@ -269,6 +269,12 @@ func install(game, raw: Dictionary) -> bool:
 			data[key] = safe_number(value,fallback)
 		elif key in Progress.TALENT_KEYS or key in ["cleared","knightExtra","cool","gunnerCD","assassinCD","succubusCD","runemageCD","linaCD","klinCD","archerCD","swordsmanCD","noonCD","samuraiCD"]:
 			data[key] = clean_array(value,fallback)
+	data.reserveFifths = clean_array(raw.get("reserveFifths"),data.reserveFifths)
+	for i in data.reserveFifths.size():
+		data.reserveFifths[i] = clampi(data.reserveFifths[i],0,4)
+	data.lossBoss = clampi(data.lossBoss,-1,29)
+	data.bossLosses = maxi(0,int(data.bossLosses))
+	data.retryDuration = game.SHORT_RETRY if data.retryDuration == game.SHORT_RETRY else game.RETRY_DELAY
 	data.expansionCD = clean_array(raw.get("expansionCD"),data.expansionCD)
 	for index in range(data.expansionCD.size()):
 		data.expansionCD[index] = clampf(data.expansionCD[index],0.0,Progress.C.Expansion.COOLDOWNS[index])
@@ -509,7 +515,7 @@ func install(game, raw: Dictionary) -> bool:
 		data.retryZone = -1
 		data.retryRemaining = 0.0
 	else:
-		data.retryRemaining = clampf(data.retryRemaining,0.0,game.RETRY_DELAY)
+		data.retryRemaining = clampf(data.retryRemaining,0.0,data.retryDuration)
 	if not raw.has("wipeMarkerVersion"):
 		var active_key := "wipeMarksHell" if data.hell else ("wipeMarksHardcore" if data.hardcore else "wipeMarksNormal")
 		for key in ["wipeMarksNormal","wipeMarksHardcore","wipeMarksHell"]:
@@ -680,7 +686,7 @@ func simulate_offline(game, elapsed: float) -> Dictionary:
 		"profile_xp":simulation.s.profileXp-game.s.profileXp}
 	simulation.record_progress("offline_summary",{"elapsed":elapsed,"simulated":report.simulated,"rate":OFFLINE_RATE,
 		"gold":report.gold,"defeated":report.defeated,"items":report.items,"seals":report.seals,"profile_xp":report.profile_xp})
-	for key in ["gold","total","profileXp","profileXpFraction","seals","sealMeter","sealCell","bag","time","logs","campBuff","runeStock"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
+	for key in ["gold","total","profileXp","profileXpFraction","reserveFifths","seals","sealMeter","sealCell","bag","time","logs","campBuff","runeStock"] + Progress.LEVEL_KEYS + Progress.XP_KEYS + Progress.POINT_KEYS + Progress.GEAR_KEYS:
 		game.s[key] = simulation.s[key]
 	game.encounter_serial = simulation.encounter_serial
 	for member: Dictionary in heroes:

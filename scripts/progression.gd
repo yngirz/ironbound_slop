@@ -116,7 +116,8 @@ static func fresh() -> Dictionary:
 		"cool":filled(6,0.0), "gunnerCD":filled(3,0.0), "ward":0.0, "stun":0.0, "bless":0.0,
 		"cast":0.0, "castKind":0, "castTarget":0, "bolt":0.0, "boltCD":0.0, "gunnerShot":0.0,
 		"gunnerAnim":0.0, "gunnerKind":0, "hardcore":false, "hardcoreUnlocked":false,"hell":false,
-		"farmLock":false, "retryZone":-1, "retryRemaining":0.0, "abyss":false,"abyssActive":false,"abyssElapsed":0.0,"abyssWave":0,
+		"farmLock":false, "retryZone":-1, "retryRemaining":0.0, "retryDuration":900.0,
+		"bossLosses":0, "lossBoss":-1, "reserveFifths":filled(C.HERO_IDS.size(),0), "abyss":false,"abyssActive":false,"abyssElapsed":0.0,"abyssWave":0,
 		"abyssBest":0.0,"abyssBestBosses":0,"profileXp":0,"profileXpFraction":0.0,"priestCostume":0,"gunnerCostume":0,
 		"heroCostumes":filled(C.HERO_IDS.size(),0),
 		"bondLegacy":filled(C.HERO_IDS.size(),0),"bondBest":filled(C.HERO_IDS.size(),0),
@@ -712,13 +713,19 @@ func catchup_multiplier(hero: int, highest: int = -1) -> float:
 func earn_experience(amount: int) -> void:
 	var highest := highest_active_level()
 	for hero in range(C.HERO_IDS.size()):
-		if not active(hero):
+		if not available(hero):
 			continue
+		var reserve := not active(hero)
 		var xp_key: String = XP_KEYS[hero]
 		var level_key: String = LEVEL_KEYS[hero]
 		var bonus := catchup_multiplier(hero,highest)
 		var gain := amount
-		if bonus > 1:
+		if reserve:
+			# Carry fractional XP across small kills without stacking the active catch-up bonus.
+			var fifths := amount*2+int(s.reserveFifths[hero])
+			gain = floori(fifths/5.0)
+			s.reserveFifths[hero] = fifths%5
+		elif bonus > 1:
 			# A recruit can gain at most one level per enemy while catching up.
 			gain = mini(roundi(amount*bonus),need_xp(hero)-experience(hero))
 		s[xp_key] += gain
@@ -731,6 +738,7 @@ func earn_experience(amount: int) -> void:
 			if s[hp_key(hero)] > 0:
 				s[hp_key(hero)] = stats(hero).health
 			record_progress("level_up",{"hero":C.HERO_IDS[hero],"level":hero_level(hero)},true)
+			if reserve: continue
 			log_entry("%s · уровень %d%s" % [C.SHORT[hero],level," · +%d к талантам" % points_gained if points_gained > 0 else ""])
 
 func grant_point() -> void:

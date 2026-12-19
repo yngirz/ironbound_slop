@@ -66,6 +66,7 @@ var manual_route:= ""
 var route_wipes:= 0
 var last_win_time:= 0.0
 var observed_total:= 0
+var boss_trials := {}
 var last_party_change:= -600.0
 var last_relic_change:= -600.0
 
@@ -73,6 +74,7 @@ func start(combat, log_path:= LOG_PATH) -> void :
 	if enabled:
 		return
 	game = combat
+	boss_trials.clear()
 	last_rune_drops = game.rune_drops.duplicate()
 	journal.start(log_path)
 	enabled = true
@@ -248,6 +250,7 @@ func decide() -> bool:
 		note("camp","Отряд отдыхает","30 минут до возобновления похода. Отдых усиливает урон и золото за бой.")
 		return true
 	var changed:= observe(now)
+	if safe and adapt_to_boss(): return true
 	if not party_locked and safe and game.profile_access_level() >= 3 and ensure_frontline():
 		return true
 	if not party_locked and game.party_capacity() < C.PARTY_LIMIT:
@@ -471,6 +474,72 @@ func ensure_frontline() -> bool:
 			return true
 	return false
 
+func adapt_to_boss() -> bool:
+	if party_locked or mode != MODE_CAMPAIGN or not manual_route.is_empty() or game.s.abyss or game.s.done:
+		return false
+	var report: Dictionary = game.boss_report
+	if report.is_empty() or game.s.lossBoss != report.key or game.s.enemy != null or game.s.attempt or game.profile_access_level() < 3:
+		return false
+	var stage: int = game.s.retryZone if game.s.retryZone >= 0 else game.s.stage
+	if game.boss_key(stage) != report.key or game.s.partySlots != report.party:
+		return false
+	if boss_trials.get("key",-1) != report.key or boss_trials.get("count",0) > report.count:
+		boss_trials = {"key":report.key,"count":0,"seen":[],"best":1.1,"team":[]}
+	if boss_trials.count == report.count: return false
+	boss_trials.count = report.count
+	var team: Array = report.party
+	boss_trials.seen.append(team.duplicate())
+	if report.remaining < boss_trials.best:
+		boss_trials.best = report.remaining
+		boss_trials.team = team.duplicate()
+	if report.count < game.BOSS_LOSS_LIMIT or team.has(-1): return false
+	var death: Dictionary = report.first
+	var first := C.HERO_IDS.find(death.get("hero",""))
+	var reason := "У босса осталось %d%% HP." % roundi(100*report.remaining)
+	if first >= 0:
+		reason += " Первым пал %s · %s." % [C.SHORT[first],death.attack]
+	var base: Array = boss_trials.team.duplicate()
+	var pool := DAMAGE.duplicate()
+	pool.append(C.Expansion.SERAPH)
+	var choices := []
+	# Keep the best attempt as the baseline, changing one role at a time.
+	if not base.any(func(h): return h in pool):
+		choices.append([2,pool,"Добавляю бойца урона."])
+	if first == base[0] and (report.duration < 35 or death.get("heavy",false)):
+		choices.append([0,TANKS,"Меняю танка после пробоя первой линии."])
+	if report.duration < 35 or first in base.slice(1):
+		choices.append([1,SUPPORT,"Проверяю другую поддержку."])
+		if report.duration < 25: choices.append([2,SUPPORT,"Пробую вторую поддержку."])
+	choices.append_array([[2,pool,"Усиливаю урон."],[1,SUPPORT,"Меняю поддержку."],[0,TANKS,"Проверяю другого танка."]])
+	var wanted := base.duplicate()
+	var plan := "Возвращаю лучший состав."
+	for choice in choices:
+		var eligible := []
+		for h in choice[1]:
+			if not game.available(h) or h in base: continue
+			var candidate := base.duplicate()
+			candidate[choice[0]] = h
+			if candidate not in boss_trials.seen: eligible.append(h)
+		if eligible.is_empty(): continue
+		var selected: Array[int] = []
+		selected.assign(base)
+		wanted[choice[0]] = best_hero(eligible,selected)
+		plan = choice[2]
+		break
+	if wanted == team:
+		note("boss_analysis","Разбор поражения",reason+" Оставляю лучший состав.")
+		return false
+	trial.clear()
+	trial_pending = false
+	for slot in wanted.size():
+		var old: int = game.s.partySlots[slot]
+		if old != wanted[slot] and game.assign_party(slot,wanted[slot]):
+			reassign_gear(old,wanted[slot])
+			note("boss_trial","%s → %s" % [C.SHORT[old],C.SHORT[wanted[slot]]],reason+" "+plan)
+	last_party_change = game.s.activeTime
+	boss_trials.chosen = wanted
+	return true
+
 func manage_party() -> bool:
 	if party_locked:
 		return false
@@ -500,6 +569,8 @@ func manage_party() -> bool:
 	var now:= float(game.s.activeTime)
 	var complete: bool = game.s.partySlots.slice(0, game.party_capacity()).all( func(h): return game.available(h))
 	if complete and (game.s.retryZone >= 0 or game.s.farmLock or int(game.s.total) < recover_until_total):
+		return false
+	if mode == MODE_CAMPAIGN and not game.s.abyss and game.boss_key(game.s.stage) == game.s.lossBoss and game.s.lossBoss == boss_trials.get("key",-2) and game.s.partySlots == boss_trials.get("chosen",[]):
 		return false
 	var missing_priority := false
 	if prefer_new:

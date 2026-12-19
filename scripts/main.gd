@@ -490,7 +490,7 @@ func construct() -> void:
 	retry_card = UI.plate(arena,Rect2(391,397,170,41),UI.INK,UI.GOLD,2)
 	retry_card.name = "RecoveryRetry"
 	retry_card.add_theme_stylebox_override("panel",UI.gradient_box(Color("#432334"),UI.INK,Color("#ce9e5e"),2))
-	hover_hint.bind_text(retry_card, "Отряд фармит предыдущий этап. Когда время истечёт, он закончит текущий бой и повторит попытку. Выключение зацикливания отменяет повтор.")
+	hover_hint.bind_text(retry_card, "Отряд фармит предыдущий этап. Когда время истечёт, он закончит текущий бой и повторит попытку. После трёх поражений на одном боссе ожидание сокращается до 5 мин. Выключение зацикливания отменяет повтор.")
 	retry_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	retry_caption = UI.strong(UI.label(retry_card,"",Rect2(0,1,170,17),13,UI.GOLD,HORIZONTAL_ALIGNMENT_CENTER))
 	retry_clock = UI.strong(UI.label(retry_card,"",Rect2(0,16,170,21),17,UI.TEXT,HORIZONTAL_ALIGNMENT_CENTER))
@@ -1778,7 +1778,7 @@ func paint() -> void:
 		var remaining := ceili(data.retryRemaining)
 		retry_caption.text = "Этап %d · повтор" % (data.retryZone+1)
 		retry_clock.text = "%02d:%02d" % [remaining/60,remaining%60] if remaining > 0 else "После боя"
-		retry_fill.size.x = 158.0*data.retryRemaining/Combat.RETRY_DELAY
+		retry_fill.size.x = 158.0*data.retryRemaining/data.retryDuration
 	summon.disabled = not game.can_summon()
 	summon.text = "Призвать короля · %d" % data.seals if data.stage == 9 else "Босс автоматически"
 	farm_icon.visible = not data.abyss

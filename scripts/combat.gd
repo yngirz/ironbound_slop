@@ -42,6 +42,13 @@ func entry_time() -> float:
 
 const REST_TIME := 5.0
 const RETRY_DELAY := 900.0
+const SHORT_RETRY := 300.0
+const BOSS_LOSS_LIMIT := 3
+var first_boss_death := {}
+var boss_report := {}
+
+func boss_key(stage: int) -> int:
+	return stage+(20 if s.hell else (10 if s.hardcore else 0))
 const HERO_MOVE_SPEEDS := [126.0,107.0,109.0,156.0,122.0,110.0,113.0,116.0,138.0,125.0,133.0,148.0] + N.MOVE
 const ENEMY_MOVE_SPEED := 193.0
 const SWEEP_REACH := 16.0
@@ -1252,6 +1259,7 @@ func spawn_enemy() -> void:
 	s.vacatedHealth.fill(1.0)
 	expansion.trio.reset_wave()
 	encounter_serial += 1
+	first_boss_death.clear()
 	enemy_previous_x.clear()
 	pet_pending.clear()
 	pet_fx.clear()
@@ -1418,6 +1426,10 @@ func finish_hits(fallen: Array) -> bool:
 	return false
 
 func win_battle(boss: bool) -> void:
+	if boss and not s.abyss and not training_targets and s.lossBoss == boss_key(s.stage):
+		s.bossLosses = 0
+		s.lossBoss = -1
+		boss_report = {}
 	if not training_targets:
 		roll_rune(boss)
 	if boss and not offline:
@@ -1734,6 +1746,8 @@ func apply_health_hit(hero: int, amount: float, power: float, magic: bool, heavy
 		var death := {"hero":C.HERO_IDS[hero],"cause":cause,"boss":boss,
 			"attack":enemy_profile(attacker)[3] if heavy and boss else C.enemy_profile(species,boss)[0],
 			"heavy":heavy,"magic":magic,"shared_by_lina":shared,"raw_damage":power,"damage_after_defense":amount,"hp_before":before}
+		if boss and first_boss_death.is_empty():
+			first_boss_death = death.duplicate()
 		if fight_reports.death(death):
 			record_progress("hero_died",death,true)
 	elif not offline and dialogue.ready() and amount >= maxf(1.0,maximum*.055):
@@ -1781,6 +1795,13 @@ func retreat(boss: bool) -> void:
 	if s.abyss:
 		finish_abyss("wipe")
 		return
+	if boss and not offline_farm and not training_targets and s.enemy != null:
+		var key := boss_key(s.stage)
+		s.bossLosses = int(s.bossLosses)+1 if s.lossBoss == key else 1
+		s.lossBoss = key
+		boss_report = {"key":key,"count":s.bossLosses,"party":s.partySlots.duplicate(),
+			"first":first_boss_death.duplicate(),"duration":s.cycle,
+			"remaining":clampf(s.enemy.hp/maxf(1,s.enemy.max),0,1)}
 	s.friend_records.wipes += 1
 	if boss or fight_reports.fight.is_empty():
 		record_progress("party_wipe",{"boss":boss,"duration":s.cycle},true)
@@ -1804,7 +1825,8 @@ func retreat(boss: bool) -> void:
 		s.kills = 0
 		s.farmLock = true
 		s.retryZone = failed
-		s.retryRemaining = RETRY_DELAY
+		s.retryDuration = SHORT_RETRY if boss and s.bossLosses >= BOSS_LOSS_LIMIT else RETRY_DELAY
+		s.retryRemaining = s.retryDuration
 		log_entry("Отряд погиб · этап %d · фарм на этапе %d" % [failed+1,s.stage+1])
 	else:
 		if boss and not offline_farm:
